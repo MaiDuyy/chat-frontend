@@ -10,6 +10,7 @@
  */
 
 import React from "react";
+import Link from "next/link";
 import { useSelector } from "react-redux";
 import { RootState } from "@/src/redux/store";
 import {
@@ -27,6 +28,8 @@ import {
   useGetCompilationPlansQuery,
   useGetDraftsByStatusQuery,
   WikiStatsDto,
+  PaginatedResponse,
+  SourceCompilationPlan,
 } from "@/src/redux/feature/mrpApi";
 import { useHasRole } from "@/src/lib/rbac/usePermission";
 import { DocumentManagement } from "@/src/features/admin/DocumentManagement";
@@ -176,32 +179,32 @@ export function MrpPipelinePage() {
 
   const [activeStep, setActiveStep] = React.useState<PipelineStep>("upload");
 
-  // Dynamic stats polling interval: 15s by default, 5s during activity, 30s when idle
-  const [statsPollMs, setStatsPollMs] = React.useState(15000);
-  const { data: stats, isFetching: isStatsFetching } = useGetWikiStatsQuery(
-    { workspaceId },
-    { pollingInterval: statsPollMs }
-  );
+  // Fetch once without polling
+  const {
+    data: stats,
+    isFetching: isStatsFetching,
+    refetch: refetchStats,
+  } = useGetWikiStatsQuery({ workspaceId });
 
-  React.useEffect(() => {
-    if (stats) {
-      const isIndexingOrCompiling = stats.isIndexing || (stats.activeCompilations ?? 0) > 0 || (stats.finalizingDocs ?? 0) > 0;
-      setStatsPollMs(isIndexingOrCompiling ? 5000 : 30000);
-    }
-  }, [stats]);
+  const {
+    data: plansData,
+    isFetching: isPlansFetching,
+    refetch: refetchPlans,
+  } = useGetCompilationPlansQuery({ workspaceId, page: 0, size: 200 });
 
-  const isIndexingOrCompiling = stats?.isIndexing || (stats?.activeCompilations ?? 0) > 0 || (stats?.finalizingDocs ?? 0) > 0;
-  const badgePollInterval = isIndexingOrCompiling ? 5000 : 30000;
+  const {
+    data: revisionData,
+    isFetching: isRevisionFetching,
+    refetch: refetchRevision,
+  } = useGetDraftsByStatusQuery({ status: "NEEDS_REVISION", limit: 200 });
 
-  const { data: plansData } = useGetCompilationPlansQuery(
-    { workspaceId, page: 0, size: 200 },
-    { pollingInterval: badgePollInterval }
-  );
+  const isAnyFetching = isStatsFetching || isPlansFetching || isRevisionFetching;
 
-  const { data: revisionData } = useGetDraftsByStatusQuery(
-    { status: "NEEDS_REVISION", limit: 200 },
-    { pollingInterval: badgePollInterval }
-  );
+  const handleManualRefresh = React.useCallback(() => {
+    refetchStats();
+    refetchPlans();
+    refetchRevision();
+  }, [refetchStats, refetchPlans, refetchRevision]);
 
   // Count pending plans (PENDING_REVIEW)
   const pendingPlansCount = React.useMemo(() => {
@@ -209,9 +212,9 @@ export function MrpPipelinePage() {
     const list = Array.isArray(plansData)
       ? plansData
       : "content" in plansData
-      ? (plansData as any).content
+      ? (plansData as PaginatedResponse<SourceCompilationPlan>).content
       : [];
-    return list.filter((p: any) => p.status === "PENDING_REVIEW").length;
+    return list.filter((p) => p.status === "PENDING_REVIEW").length;
   }, [plansData]);
 
   const needsRevisionCount = React.useMemo(() => {
@@ -279,7 +282,18 @@ export function MrpPipelinePage() {
             Quy trình từ tài liệu gốc đến trang Wiki chính thức
           </p>
         </div>
-        <StatusBar stats={stats} isFetching={isStatsFetching} />
+        <div className="flex items-center gap-3">
+          <button
+            onClick={handleManualRefresh}
+            disabled={isAnyFetching}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs border border-border hover:bg-muted transition-colors disabled:opacity-50 text-muted-foreground hover:text-foreground"
+            title="Làm mới dữ liệu"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isAnyFetching ? "animate-spin" : ""}`} />
+            Làm mới
+          </button>
+          <StatusBar stats={stats} isFetching={isStatsFetching} />
+        </div>
       </div>
 
       {/* ── Pipeline step navigator ── */}
@@ -348,7 +362,6 @@ export function MrpPipelinePage() {
 // ---------------------------------------------------------------------------
 
 function WikiPublishedSummary({
-  workspaceId: _ws,
   totalPages,
 }: {
   workspaceId: string;
@@ -364,19 +377,19 @@ function WikiPublishedSummary({
         <p className="text-sm text-muted-foreground mt-1">trang Wiki đã được phê duyệt và xuất bản</p>
       </div>
       <div className="flex gap-3">
-        <a
+        <Link
           href="/wiki"
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-sm font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
         >
           <BookOpen className="w-4 h-4" />
           Xem Wiki
-        </a>
-        <a
+        </Link>
+        <Link
           href="/wiki/health"
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-sm font-medium border border-border hover:bg-muted transition-colors"
         >
           Kiểm tra sức khỏe Wiki
-        </a>
+        </Link>
       </div>
       <p className="text-xs text-muted-foreground max-w-sm">
         Các trang Wiki đã duyệt sẽ được lập chỉ mục vào VectorStore và khả dụng cho AI RAG, tìm kiếm ngữ nghĩa, và đồ thị tri thức.

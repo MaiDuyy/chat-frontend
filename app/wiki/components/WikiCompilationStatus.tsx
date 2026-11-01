@@ -93,7 +93,7 @@ export function WikiCompilationStatus({ workspaceId, compact = false }: WikiComp
                 icon={GitBranch}
                 label="Hậu xử lý"
                 value={stats.finalizingDocs}
-                color="text-purple-600 bg-purple-50 border-purple-200"
+                color="text-indigo-600 bg-indigo-50 border-indigo-200"
                 animate={stats.finalizingDocs > 0}
             />
         </div>

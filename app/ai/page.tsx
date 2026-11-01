@@ -72,7 +72,7 @@ const CAPABILITIES = [
         title: 'Hỗ trợ kỹ thuật',
         desc: 'Giải thích kiến trúc hệ thống và tài liệu kỹ thuật',
         example: 'Giải thích luồng xác thực JWT trong hệ thống',
-        color: 'text-violet-600 bg-violet-50 dark:bg-violet-950/30 dark:text-violet-400',
+        color: 'text-cyan-600 bg-cyan-50 dark:bg-cyan-950/30 dark:text-cyan-400',
     },
     {
         icon: Zap,

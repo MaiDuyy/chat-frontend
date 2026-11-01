@@ -43,7 +43,7 @@ const FILE_TYPE_ICONS: Record<string, { color: string }> = {
     pdf:  { color: 'text-red-500 bg-red-50 border-red-200' },
     docx: { color: 'text-blue-500 bg-blue-50 border-blue-200' },
     txt:  { color: 'text-gray-500 bg-gray-50 border-gray-200' },
-    md:   { color: 'text-purple-500 bg-purple-50 border-purple-200' },
+    md:   { color: 'text-indigo-500 bg-indigo-50 border-indigo-200' },
     xlsx: { color: 'text-green-500 bg-green-50 border-green-200' },
 };
 

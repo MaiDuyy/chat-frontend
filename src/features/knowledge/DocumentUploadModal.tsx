@@ -56,15 +56,15 @@ const FILE_TYPE_CONFIG: Record<string, { icon: typeof FileText; color: string; l
     docx: { icon: FileText, color: 'text-blue-500 bg-blue-50 border-blue-200', label: 'DOCX' },
     doc:  { icon: FileText, color: 'text-blue-500 bg-blue-50 border-blue-200', label: 'DOC' },
     txt:  { icon: FileType, color: 'text-gray-500 bg-gray-50 border-gray-200', label: 'TXT' },
-    md:   { icon: FileType, color: 'text-purple-500 bg-purple-50 border-purple-200', label: 'Markdown' },
+    md:   { icon: FileType, color: 'text-indigo-500 bg-indigo-50 border-indigo-200', label: 'Markdown' },
     xlsx: { icon: FileSpreadsheet, color: 'text-green-500 bg-green-50 border-green-200', label: 'Excel' },
     xls:  { icon: FileSpreadsheet, color: 'text-green-500 bg-green-50 border-green-200', label: 'Excel' },
     pptx: { icon: FileText, color: 'text-orange-500 bg-orange-50 border-orange-200', label: 'PowerPoint' },
     html: { icon: FileType, color: 'text-cyan-500 bg-cyan-50 border-cyan-200', label: 'HTML' },
     png:  { icon: Image, color: 'text-pink-500 bg-pink-50 border-pink-200', label: 'PNG' },
     jpg:  { icon: Image, color: 'text-pink-500 bg-pink-50 border-pink-200', label: 'JPG' },
-    mp3:  { icon: Music, color: 'text-violet-500 bg-violet-50 border-violet-200', label: 'MP3' },
-    wav:  { icon: Music, color: 'text-violet-500 bg-violet-50 border-violet-200', label: 'WAV' },
+    mp3:  { icon: Music, color: 'text-teal-500 bg-teal-50 border-teal-200', label: 'MP3' },
+    wav:  { icon: Music, color: 'text-teal-500 bg-teal-50 border-teal-200', label: 'WAV' },
 };
 
 const ACCEPTED_EXTENSIONS = '.pdf,.docx,.doc,.txt,.md,.xlsx,.xls,.pptx,.html,.png,.jpg,.jpeg,.tiff,.gif,.mp3,.wav,.m4a,.tex,.latex';
@@ -428,7 +428,7 @@ export function DocumentUploadModal({ isOpen, onClose, onSuccess, defaultWorkspa
                                     <ChevronRight className="w-3 h-3" />
                                     {previewMode && (
                                         <>
-                                            <Badge variant="outline" className="text-[9px] bg-purple-50 text-purple-600 border-purple-200 px-1.5 py-0">Xem trước MD</Badge>
+                                            <Badge variant="outline" className="text-[9px] bg-indigo-50 text-indigo-600 border-indigo-200 px-1.5 py-0">Xem trước MD</Badge>
                                             <ChevronRight className="w-3 h-3" />
                                         </>
                                     )}
