@@ -13,6 +13,8 @@ interface AIMessageBubbleProps {
     role: 'user' | 'assistant';
     content: string;
     citations?: Citation[];
+    confidence?: string;
+    confidenceScore?: number;
     isStreaming?: boolean;
     timestamp?: string;
     onCitationClick?: (citation: Citation) => void;
@@ -48,6 +50,42 @@ function parseAIResponse(content: string) {
     } catch {
         return null;
     }
+}
+
+function extractStreamingJson(content: string): { summary?: string; details?: string[] } {
+    let summary: string | undefined;
+    const details: string[] = [];
+
+    // Extract summary supporting escaped quotes \" and newlines \n
+    const summaryMatch = content.match(/"summary"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    if (summaryMatch) {
+        summary = summaryMatch[1].replace(/\\"/g, '"').replace(/\\n/g, '\n');
+    } else {
+        const unclosedSummary = content.match(/"summary"\s*:\s*"((?:[^"\\]|\\.)*)$/);
+        if (unclosedSummary) {
+            summary = unclosedSummary[1].replace(/\\"/g, '"').replace(/\\n/g, '\n');
+        }
+    }
+
+    // Extract details items supporting escaped quotes
+    const detailsSection = content.match(/"details"\s*:\s*\[([\s\S]*?)(\]|$)/);
+    if (detailsSection) {
+        const itemsText = detailsSection[1];
+        const itemRegex = /"((?:[^"\\]|\\.)*)"/g;
+        let m: RegExpExecArray | null;
+        while ((m = itemRegex.exec(itemsText)) !== null) {
+            details.push(m[1].replace(/\\"/g, '"').replace(/\\n/g, '\n'));
+        }
+        const unclosedItem = itemsText.match(/,\s*"((?:[^"\\]|\\.)*)$/) || itemsText.match(/^\s*"((?:[^"\\]|\\.)*)$/);
+        if (unclosedItem) {
+            const raw = unclosedItem[1].replace(/\\"/g, '"').replace(/\\n/g, '\n');
+            if (raw.trim().length > 0 && !details.includes(raw)) {
+                details.push(raw);
+            }
+        }
+    }
+
+    return { summary, details };
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -107,6 +145,8 @@ export function AIMessageBubble({
     role,
     content,
     citations = [],
+    confidence,
+    confidenceScore,
     isStreaming = false,
     timestamp,
     onCitationClick,
@@ -119,6 +159,8 @@ export function AIMessageBubble({
     const [copied, setCopied] = useState(false);
     const isAssistant = role === 'assistant';
     const parsed = isAssistant ? parseAIResponse(content) : null;
+    const activeConfidence = parsed?.confidence || confidence;
+    const activeScore = parsed?.confidenceScore !== undefined ? parsed?.confidenceScore : confidenceScore;
 
     const handleCopy = async () => {
         await navigator.clipboard.writeText(content);
@@ -219,10 +261,10 @@ export function AIMessageBubble({
                         {parsed ? (
                             <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
                                 {/* Confidence badge + tools used */}
-                                {!isStreaming && (parsed.confidence || parsed.toolsUsed?.length > 0) && (
+                                {(activeConfidence || parsed?.toolsUsed?.length > 0) && (
                                     <div className="flex flex-wrap items-center gap-2">
-                                        {parsed.confidence && parsed.confidence !== 'NONE' && (
-                                            <ConfidenceBadge level={parsed.confidence} score={parsed.confidenceScore} />
+                                        {activeConfidence && activeConfidence !== 'NONE' && (
+                                            <ConfidenceBadge level={activeConfidence} score={activeScore} />
                                         )}
                                         {parsed.toolsUsed?.length > 0 && (
                                             <ToolBadges tools={parsed.toolsUsed} />
@@ -300,14 +342,31 @@ export function AIMessageBubble({
                                     </span>
                                 </div>
                                 {(() => {
-                                    const match = content.match(/"summary":\s*"([^"]*)"/);
-                                    const summary = match ? match[1] : content.match(/"summary":\s*"([^"]*)$/)?.[1];
-                                    return summary ? (
-                                        <p className="text-sm font-medium text-foreground animate-in fade-in duration-700">
-                                            {summary}
-                                            <span className="inline-block w-1.5 h-5 bg-primary ml-1 animate-pulse align-middle" />
-                                        </p>
-                                    ) : null;
+                                    const { summary, details } = extractStreamingJson(content);
+                                    return (
+                                        <div className="space-y-3">
+                                            {summary && (
+                                                <p className="text-sm font-medium text-foreground animate-in fade-in duration-500">
+                                                    {summary}
+                                                    {(!details || details.length === 0) && (
+                                                        <span className="inline-block w-1.5 h-4 bg-primary ml-1 animate-pulse align-middle" />
+                                                    )}
+                                                </p>
+                                            )}
+                                            {details && details.length > 0 && (
+                                                <ul className="space-y-1.5 text-sm text-foreground/90 pl-4 border-l-2 border-primary/20">
+                                                    {details.map((d, idx) => (
+                                                        <li key={idx} className="leading-relaxed animate-in fade-in duration-300">
+                                                            {renderWikiLinks(d)}
+                                                            {idx === details.length - 1 && (
+                                                                <span className="inline-block w-1.5 h-4 bg-primary ml-1 animate-pulse align-middle" />
+                                                            )}
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </div>
+                                    );
                                 })()}
                             </div>
                         ) : (
@@ -326,7 +385,7 @@ export function AIMessageBubble({
                     )}
 
                     {/* Citations */}
-                    {isAssistant && citations.length > 0 && !isStreaming && (
+                    {isAssistant && citations.length > 0 && (
                         <div className="mt-5 border-t border-border pt-4">
                             <CitationList citations={citations} onCitationClick={onCitationClick} />
                         </div>

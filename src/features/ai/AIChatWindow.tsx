@@ -30,6 +30,8 @@ export interface AIMessageLocal {
     content: string;
     timestamp: string;
     citations?: any[];
+    confidence?: string;
+    confidenceScore?: number;
     isStreaming?: boolean;
 }
 
@@ -84,6 +86,9 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
             content: m.content,
             timestamp: m.timestamp,
             isStreaming: m.isStreaming,
+            citations: m.citations,
+            confidence: m.confidence,
+            confidenceScore: m.confidenceScore,
         })),
     ];
 
@@ -195,6 +200,8 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
                                     role={message.role}
                                     content={message.content}
                                     citations={message.citations}
+                                    confidence={message.confidence}
+                                    confidenceScore={message.confidenceScore}
                                     isStreaming={!!message.isStreaming}
                                     timestamp={new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                     onCitationClick={handleCitationClick}

@@ -27,6 +27,9 @@ export interface AIMessage {
   error?: string;
   /** 'agent' = Phase 2 tool-calling response */
   mode?: 'agent' | 'rag';
+  citations?: any[];
+  confidence?: string;
+  confidenceScore?: number;
 }
 
 export function useAIAssistant(chatId: string | undefined, initialConversationId?: number) {
@@ -66,9 +69,30 @@ export function useAIAssistant(chatId: string | undefined, initialConversationId
       }]);
     };
 
-    // Incremental token — append to streaming bubble
+    // Incremental token — append to streaming bubble (with early rag_context handling)
     const onToken = (data: { chatId: string; token: string; sessionId: string }) => {
       if (data.chatId !== chatId) return;
+      if (data.token.startsWith('event: rag_context\ndata: ') || data.token.startsWith('{\"type\":\"rag_context\"')) {
+        try {
+          const raw = data.token.replace(/^event:\s*rag_context\s*\ndata:\s*/, '').trim();
+          const parsedCtx = JSON.parse(raw);
+          if (parsedCtx.type === 'rag_context') {
+            setAIMessages(prev => prev.map(m =>
+              m.sessionId === data.sessionId
+                ? {
+                    ...m,
+                    confidence: parsedCtx.confidence,
+                    confidenceScore: parsedCtx.confidenceScore,
+                    citations: parsedCtx.sources || m.citations,
+                  }
+                : m
+            ));
+            return;
+          }
+        } catch {
+          // not JSON, continue
+        }
+      }
       setAIMessages(prev => prev.map(m =>
         m.sessionId === data.sessionId
           ? { ...m, content: m.content + data.token }
