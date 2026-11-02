@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useCallback, useRef } from 'react';
 import {
@@ -26,8 +26,13 @@ import {
 } from '@/src/redux/feature/knowledgeApi';
 import { useGetUserWorkspacesQuery } from '@/src/redux/feature/workspaceApi';
 import { useListDepartmentsQuery, useGetUserDepartmentsQuery } from '@/src/redux/feature/departmentApi';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '@/src/redux/store';
+import {
+    addUploadTasks,
+    updateTaskProgress,
+    setTaskStatus,
+} from '@/src/redux/feature/uploadQueueSlice';
 import {
     Upload,
     FileText,
@@ -94,6 +99,7 @@ export function DocumentUploadModal({ isOpen, onClose, onSuccess, defaultWorkspa
 
     const [uploadDocument, { isLoading }] = useUploadDocumentMutation();
 
+    const dispatch = useDispatch();
     const currentWorkspaceId = useSelector((state: RootState) => state.workspace.currentWorkspaceId);
     const user = useSelector((state: RootState) => state.auth.user);
     const { data: workspacesData } = useGetUserWorkspacesQuery(undefined, { skip: !isOpen });
@@ -162,6 +168,9 @@ export function DocumentUploadModal({ isOpen, onClose, onSuccess, defaultWorkspa
         const resolvedWsId = workspaceId || currentWorkspaceId || 'default-workspace';
 
         try {
+            const taskId = `up_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+            dispatch(addUploadTasks([{ id: taskId, fileName: file.name, fileSize: file.size }]));
+            dispatch(updateTaskProgress({ id: taskId, progress: 50, status: 'processing' }));
             const result = await uploadDocument({
                 formData,
                 preview: previewMode,
@@ -173,6 +182,7 @@ export function DocumentUploadModal({ isOpen, onClose, onSuccess, defaultWorkspa
                 folderPath: folderPath || undefined,
             }).unwrap();
 
+            dispatch(setTaskStatus({ id: taskId, status: 'completed', documentId: result.documentId }));
             toast.success(`Tải lên thành công: ${result.fileName}`);
             onSuccess?.({
                 documentId: result.documentId,

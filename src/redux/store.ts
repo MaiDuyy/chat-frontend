@@ -3,6 +3,7 @@ import { apiSlice } from "./api/baseApi";
 import authReducer from "./feature/authSlice";
 import workspaceReducer from "./feature/workspaceSlice";
 import observerReducer from "./feature/observerSlice";
+import uploadQueueReducer from "./feature/uploadQueueSlice";
 import "./feature/aiApi";
 import "./feature/channelApi";
 import "./feature/threadApi";
@@ -26,6 +27,7 @@ export const store = configureStore({
     auth: authReducer,
     workspace: workspaceReducer,
     observer: observerReducer,
+    uploadQueue: uploadQueueReducer,
   },
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware().concat(apiSlice.middleware),

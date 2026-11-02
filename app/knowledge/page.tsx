@@ -1,7 +1,8 @@
-'use client';
+﻿'use client';
 
 import { useState, useMemo } from 'react';
 import { DocumentTable, DocumentUploadModal } from '@/src/features/knowledge';
+import { UploadQueueDrawer } from '@/src/features/knowledge/UploadQueueDrawer';
 import { PipelineVisualizer } from '@/src/features/knowledge/PipelineVisualizer';
 import { RequirePermission } from '@/src/components/guards';
 import { KNOWLEDGE_PERMISSIONS } from '@/src/lib/rbac/permissions';
@@ -139,6 +140,7 @@ export default function KnowledgePage() {
                                 <LayoutGrid className="w-3.5 h-3.5" />
                             </button>
                         </div>
+                        <Button variant="outline" size="sm" onClick={() => router.push('/knowledge/gallery')} className="gap-1.5 text-xs mr-2"><Image className="w-3.5 h-3.5 text-primary" />Thư viện ảnh</Button>
                         <Button size="sm" onClick={() => setUploadOpen(true)} className="gap-1.5 text-xs">
                             <Upload className="w-3.5 h-3.5" />
                             Tải lên tài liệu
@@ -258,6 +260,8 @@ export default function KnowledgePage() {
                         fileName={editorDoc.fileName}
                     />
                 )}
+                {/* Upload Queue Drawer */}
+                <UploadQueueDrawer />
             </div>
         </RequirePermission>
     );
