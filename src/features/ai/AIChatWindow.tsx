@@ -206,6 +206,9 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
                                     timestamp={new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                     onCitationClick={handleCitationClick}
                                     onFollowUpClick={handleFollowUp}
+                                    mode={(message as any).mode}
+                                    agentSteps={(message as any).agentSteps}
+                                    thoughtContent={(message as any).thoughtContent}
                                 />
                             ))}
                             <div ref={scrollEndRef} className="h-1" />

@@ -16,6 +16,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { socketService } from '@/src/services/socket.service';
+import type { AgentStepRecord } from '@/src/utils/streamTypes';
 
 export interface AIMessage {
   id: string;
@@ -30,6 +31,8 @@ export interface AIMessage {
   citations?: any[];
   confidence?: string;
   confidenceScore?: number;
+  agentSteps?: AgentStepRecord[];
+  thoughtContent?: string;
 }
 
 export function useAIAssistant(chatId: string | undefined, initialConversationId?: number) {
@@ -123,11 +126,58 @@ export function useAIAssistant(chatId: string | undefined, initialConversationId
       ));
     };
 
+    // Advanced Agent & Tool Calling events
+    const onToolCall = (data: { chatId: string; sessionId: string; tool_name: string; iteration?: number; thought?: string }) => {
+      if (data.chatId !== chatId) return;
+      setAIMessages(prev => prev.map(m =>
+        m.sessionId === data.sessionId
+          ? {
+              ...m,
+              mode: 'agent',
+              agentSteps: [
+                ...(m.agentSteps || []),
+                {
+                  iteration: data.iteration,
+                  thought: data.thought,
+                  tool_name: data.tool_name,
+                  status: 'running',
+                } as AgentStepRecord,
+              ],
+            }
+          : m
+      ));
+    };
+
+    const onToolResult = (data: { chatId: string; sessionId: string; tool_name: string; result: any }) => {
+      if (data.chatId !== chatId) return;
+      setAIMessages(prev => prev.map(m => {
+        if (m.sessionId !== data.sessionId) return m;
+        const steps = (m.agentSteps || []).map(step =>
+          (step as any).tool_name === data.tool_name
+            ? { ...step, result: data.result, status: 'done' }
+            : step
+        );
+        return { ...m, agentSteps: steps };
+      }));
+    };
+
+    const onAgentStep = (data: { chatId: string; sessionId: string; thought: string }) => {
+      if (data.chatId !== chatId) return;
+      setAIMessages(prev => prev.map(m =>
+        m.sessionId === data.sessionId
+          ? { ...m, thoughtContent: (m.thoughtContent || '') + data.thought }
+          : m
+      ));
+    };
+
     socket.on('ai:conversation_id', onConversationId);
     socket.on('ai:thinking', onThinking);
     socket.on('ai:token', onToken);
     socket.on('ai:done', onDone);
     socket.on('ai:error', onError);
+    socket.on('ai:tool_call', onToolCall);
+    socket.on('ai:tool_result', onToolResult);
+    socket.on('ai:step', onAgentStep);
 
     return () => {
       socket.off('ai:conversation_id', onConversationId);
@@ -135,6 +185,9 @@ export function useAIAssistant(chatId: string | undefined, initialConversationId
       socket.off('ai:token', onToken);
       socket.off('ai:done', onDone);
       socket.off('ai:error', onError);
+      socket.off('ai:tool_call', onToolCall);
+      socket.off('ai:tool_result', onToolResult);
+      socket.off('ai:step', onAgentStep);
     };
   }, [chatId]);
 

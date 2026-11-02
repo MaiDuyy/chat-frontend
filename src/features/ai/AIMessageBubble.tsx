@@ -5,9 +5,12 @@ import { Bot, User, Bookmark, Copy, Check, AlertCircle, Zap, ShieldCheck, Shield
 import { CitationList } from './CitationList';
 import { Button } from '@/components/ui/button';
 import type { Citation } from '@/src/redux/feature/aiApi';
-import { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { useState, useMemo } from 'react';
+import { RichMarkdownContent } from '@/components/markdown';
+import { AgentTimeline } from './AgentTimeline';
+import { InlineCitationBadge } from './InlineCitationBadge';
+import { parseInlineCitations, stripIncompleteCitationTag } from '@/src/utils/citationParser';
+import type { AgentStepRecord } from '@/src/utils/streamTypes';
 
 interface AIMessageBubbleProps {
     role: 'user' | 'assistant';
@@ -23,6 +26,8 @@ interface AIMessageBubbleProps {
     className?: string;
     mode?: 'agent' | 'rag';
     error?: boolean;
+    agentSteps?: AgentStepRecord[];
+    thoughtContent?: string;
 }
 
 function renderWikiLinks(text: string) {
@@ -155,12 +160,25 @@ export function AIMessageBubble({
     className,
     mode,
     error,
+    agentSteps = [],
+    thoughtContent = '',
 }: AIMessageBubbleProps) {
     const [copied, setCopied] = useState(false);
     const isAssistant = role === 'assistant';
     const parsed = isAssistant ? parseAIResponse(content) : null;
     const activeConfidence = parsed?.confidence || confidence;
     const activeScore = parsed?.confidenceScore !== undefined ? parsed?.confidenceScore : confidenceScore;
+
+    // Inline citations preprocessing
+    const sanitizedContent = useMemo(() => {
+        if (!isAssistant) return content;
+        return isStreaming ? stripIncompleteCitationTag(content) : content;
+    }, [content, isAssistant, isStreaming]);
+
+    const { cleanContent, items: inlineCitations } = useMemo(() => {
+        if (!isAssistant) return { cleanContent: content, items: [] };
+        return parseInlineCitations(sanitizedContent);
+    }, [sanitizedContent, isAssistant, content]);
 
     const handleCopy = async () => {
         await navigator.clipboard.writeText(content);
@@ -248,6 +266,15 @@ export function AIMessageBubble({
                             : 'bg-primary text-primary-foreground px-4 py-2.5 rounded-lg shadow-sm rounded-tr-none w-fit'
                     )}
                 >
+                    {/* Agent Thinking Timeline */}
+                    {isAssistant && (agentSteps.length > 0 || isStreaming || thoughtContent) && (
+                        <AgentTimeline
+                            steps={agentSteps}
+                            isThinking={isStreaming && agentSteps.length > 0}
+                            thoughtContent={thoughtContent}
+                        />
+                    )}
+
                     <div
                         className={cn(
                             'prose prose-sm max-w-none',
@@ -370,9 +397,29 @@ export function AIMessageBubble({
                                 })()}
                             </div>
                         ) : (
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                {content + (isStreaming ? ' \u2588' : '')}
-                            </ReactMarkdown>
+                            <div>
+                                <RichMarkdownContent
+                                    content={(isAssistant ? cleanContent : content) + (isStreaming ? ' \u2588' : '')}
+                                    isInverted={!isAssistant}
+                                />
+                                {isAssistant && inlineCitations.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-2 border-t border-border/50 text-xs">
+                                        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mr-1">
+                                            Trích dẫn trực tiếp:
+                                        </span>
+                                        {inlineCitations.map((item) => (
+                                            <InlineCitationBadge
+                                                key={item.index}
+                                                item={item}
+                                                onClick={() => {
+                                                    const matched = citations.find(c => c.title === item.doc || c.slug === item.doc);
+                                                    if (matched) onCitationClick?.(matched);
+                                                }}
+                                            />
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         )}
                     </div>
 
