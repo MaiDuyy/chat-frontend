@@ -13,3 +13,4 @@ export { ChannelManagement } from './ChannelManagement';
 export { DepartmentManagement } from './DepartmentManagement';
 export { SystemHealth } from './SystemHealth';
 export { OrganizationsTable } from './OrganizationsTable';
+export { RuntimeQueuesTable } from './RuntimeQueuesTable';

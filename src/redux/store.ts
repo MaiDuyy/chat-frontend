@@ -20,6 +20,7 @@ import "./feature/accountApi";
 import "./feature/userApi";
 import "./feature/uploadApi";
 import "./feature/otpApi";
+import "./feature/skillApi";
 
 export const store = configureStore({
   reducer: {
