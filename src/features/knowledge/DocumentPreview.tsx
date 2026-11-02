@@ -11,11 +11,14 @@ import {
     Loader2,
     Clock,
     Info,
+    Eye,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
+import { useState } from 'react';
 import { WikiContent } from '@/app/wiki/components/WikiContent';
+import { DocumentPreviewModal } from '@/components/preview/DocumentPreviewModal';
 
 interface DocumentPreviewProps {
     documentId: string;
@@ -28,6 +31,7 @@ export function DocumentPreview({
     className,
 }: DocumentPreviewProps) {
     const router = useRouter();
+    const [rawPreviewOpen, setRawPreviewOpen] = useState(false);
 
     const { data: doc, isLoading } = useGetDocumentByIdQuery(documentId);
 
@@ -78,6 +82,15 @@ export function DocumentPreview({
                 </Button>
                 
                 <div className="flex items-center gap-1.5">
+                    <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setRawPreviewOpen(true)}
+                        className="gap-1.5 text-xs h-7"
+                    >
+                        <Eye className="w-3.5 h-3.5 text-primary" />
+                        <span>Xem tệp gốc</span>
+                    </Button>
                     <Badge variant="outline" className="bg-muted text-muted-foreground border-border text-[10px] rounded-sm px-1.5 py-0">
                         {doc.documentType?.toUpperCase() || 'DOCUMENT'}
                     </Badge>
@@ -134,6 +147,13 @@ export function DocumentPreview({
                     </div>
                 </div>
             </main>
+
+            <DocumentPreviewModal
+                open={rawPreviewOpen}
+                onOpenChange={setRawPreviewOpen}
+                title={doc.fileName}
+                url={`/api/documents/${doc.id}/raw`}
+            />
         </div>
     );
 }
