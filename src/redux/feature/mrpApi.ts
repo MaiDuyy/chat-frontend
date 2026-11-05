@@ -37,6 +37,20 @@ export interface WikiPage {
   securityClassification?: string;
 }
 
+export interface WikiPageRevision {
+  id: number;
+  wikiPageId: number;
+  revisionNumber: number;
+  title: string;
+  slug: string;
+  content: string;
+  summary?: string;
+  changeSummary?: string;
+  revisedBy?: string;
+  workspaceId?: string;
+  createdAt: string;
+}
+
 export interface WikiPageDraft {
   id: number;
   wikiPageId?: number;
@@ -626,6 +640,28 @@ fetchWikiImageRaw: builder.query<string, string>({
     }),
 
     // Upload standalone wiki image (multipart/form-data)
+    // Wiki Page Revisions (Task 7 & 8)
+    getWikiPageRevisions: builder.query<WikiPageRevision[], number>({
+      query: (id) => `/mrp/wiki/${id}/revisions`,
+      providesTags: (_r, _e, id) => [{ type: 'Documents', id: `revisions-${id}` }],
+    }),
+
+    getWikiPageRevisionById: builder.query<WikiPageRevision, { pageId: number; revId: number }>({
+      query: ({ pageId, revId }) => `/mrp/wiki/${pageId}/revisions/${revId}`,
+    }),
+
+    revertWikiPage: builder.mutation<WikiPage, { pageId: number; revisionNumber: number }>({
+      query: ({ pageId, revisionNumber }) => ({
+        url: `/mrp/wiki/${pageId}/revert/${revisionNumber}`,
+        method: 'POST',
+      }),
+      invalidatesTags: (_r, _e, { pageId }) => [
+        'Documents',
+        { type: 'Documents', id: pageId },
+        { type: 'Documents', id: `revisions-${pageId}` },
+      ],
+    }),
+
     uploadWikiImage: builder.mutation<{ id: string; url: string }, FormData>({
       query: (formData) => ({
         url: '/wiki/images/upload',
@@ -675,4 +711,7 @@ export const {
   useUpdateWikiIssueMutation,
   useDeleteWikiIssueMutation,
   useUploadWikiImageMutation,
+  useGetWikiPageRevisionsQuery,
+  useGetWikiPageRevisionByIdQuery,
+  useRevertWikiPageMutation,
 } = mrpApi;
