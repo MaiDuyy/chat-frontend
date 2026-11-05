@@ -30,6 +30,7 @@ import {
     Eye,
     Layers,
     FileType,
+    Image,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 

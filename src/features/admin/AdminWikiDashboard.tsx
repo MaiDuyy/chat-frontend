@@ -698,61 +698,9 @@ export function AdminWikiDashboard() {
 
               {/* Right panel: MRP + quick guide */}
               <div className="lg:col-span-4 flex flex-col gap-3">
-                {/* MRP Compilation tool */}
-                <div className="border border-border bg-card p-4 rounded-lg shadow-sm flex flex-col gap-3">
-                  <div className="border-b border-border pb-2 flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-primary shrink-0" />
-                    <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
-                      Trình biên soạn MRP Pipeline
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Nhập ID tài liệu thô để kích hoạt quy trình Map-Reduce và tự động đề xuất bản thảo.
-                  </p>
-
-                  <form
-                    onSubmit={handleCompile}
-                    className="flex flex-col gap-2"
-                  >
-                    <div className="flex flex-col gap-1">
-                      <label className="text-[10px] font-semibold uppercase text-foreground tracking-wide">
-                        ID Tài liệu thô
-                      </label>
-                      <input
-                        type="text"
-                        value={docIdInput}
-                        onChange={(e) => setDocIdInput(e.target.value)}
-                        placeholder="Ví dụ: 1, 2, 45..."
-                        required
-                        className="px-3 py-2 text-sm border border-border bg-background rounded-md focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-mono transition-all"
-                      />
-                    </div>
-
-                    {compileError && (
-                      <div className="text-xs p-2 border border-rose-500/20 bg-rose-500/5 text-rose-600 rounded-md">
-                        {compileError}
-                      </div>
-                    )}
-                    {compileSuccess && (
-                      <div className="text-xs p-2 border border-emerald-500/20 bg-emerald-500/5 text-emerald-600 rounded-md flex items-center gap-1.5">
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        Kích hoạt quy trình biên soạn MRP thành công!
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={isCompiling || !docIdInput}
-                      className="w-full px-3 py-2 text-sm font-semibold bg-primary hover:bg-primary/90 text-primary-foreground transition-all rounded-md shadow-sm active:translate-y-[0.5px] disabled:opacity-50 cursor-pointer"
-                    >
-                      {isCompiling ? "Đang xử lý..." : "Khởi chạy biên soạn"}
-                    </button>
-                  </form>
-                </div>
 
                 {/* Wiki Activity Log (WeKnora-style operation feed) */}
-                <WikiActivityLog workspaceId={workspaceId} limit={15} />
+                {/* <WikiActivityLog workspaceId={workspaceId} limit={15} /> */}
 
                 {/* Wiki syntax guide */}
                 <div className="border border-border bg-card p-4 rounded-lg shadow-sm flex flex-col gap-2">
