@@ -529,31 +529,37 @@ export function DocumentManagement() {
                 </div> */}
                 <div className="flex flex-wrap gap-2 items-center">
                     {/* Segmented Control for Parser Selection */}
-                    <div className="flex bg-muted/60 dark:bg-slate-800/40 p-0.5 rounded-md border border-border">
+                    <div
+                        role="group"
+                        aria-label="Phương thức trích xuất tài liệu"
+                        className="inline-flex items-center h-8 bg-background p-0.5 rounded-md border border-border shadow-xs"
+                    >
                         <button
                             type="button"
+                            aria-pressed={parserMethod === 'gemini'}
                             onClick={() => setParserMethod('gemini')}
                             className={cn(
-                                "flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer",
-                                parserMethod === 'gemini' 
-                                    ? "bg-background text-primary shadow-sm border border-border" 
-                                    : "text-muted-foreground hover:text-foreground"
+                                "flex items-center gap-1.5 h-full px-2.5 rounded-[5px] text-[10px] font-bold transition-all cursor-pointer",
+                                parserMethod === 'gemini'
+                                    ? "bg-emerald-600 text-white shadow-sm"
+                                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
                             )}
                         >
-                            <Sparkles className="w-3 h-3 text-emerald-500" />
+                            <Sparkles className={cn("w-3 h-3", parserMethod === 'gemini' ? "text-white" : "text-muted-foreground")} />
                             <span>Gemini AI</span>
                         </button>
                         <button
                             type="button"
+                            aria-pressed={parserMethod === 'tika'}
                             onClick={() => setParserMethod('tika')}
                             className={cn(
-                                "flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer",
-                                parserMethod === 'tika' 
-                                    ? "bg-background text-primary shadow-sm border border-border" 
-                                    : "text-muted-foreground hover:text-foreground"
+                                "flex items-center gap-1.5 h-full px-2.5 rounded-[5px] text-[10px] font-bold transition-all cursor-pointer",
+                                parserMethod === 'tika'
+                                    ? "bg-sky-600 text-white shadow-sm"
+                                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
                             )}
                         >
-                            <Cpu className="w-3 h-3 text-sky-500" />
+                            <Cpu className={cn("w-3 h-3", parserMethod === 'tika' ? "text-white" : "text-muted-foreground")} />
                             <span>Tika Local</span>
                         </button>
                     </div>

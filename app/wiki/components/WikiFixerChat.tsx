@@ -56,9 +56,9 @@ function WikiFixerChatInner({
   const abortControllerRef = useRef<AbortController | null>(null);
   const initialMessageSentRef = useRef(false);
 
-  // Route through API gateway (port 3000) instead of calling AI service directly
-  const GATEWAY_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3000/api")
-    .replace(/\/api\/?$/, "");
+  // Route through API gateway (/api) instead of calling AI service directly
+  const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "/api")
+    .replace(/\/+$/, "");
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -86,8 +86,9 @@ function WikiFixerChatInner({
     abortControllerRef.current = new AbortController();
 
     try {
-      const response = await fetch(`${GATEWAY_URL}/mrp/wiki/fixer/chat`, {
+      const response = await fetch(`${API_BASE_URL}/mrp/wiki/fixer/chat`, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -171,7 +172,7 @@ function WikiFixerChatInner({
       setIsStreaming(false);
       abortControllerRef.current = null;
     }
-  }, [isStreaming, slug, issueId, workspaceId, GATEWAY_URL]);
+  }, [isStreaming, slug, issueId, workspaceId, API_BASE_URL]);
 
   // Auto-send initial message when issueId is set
   useEffect(() => {

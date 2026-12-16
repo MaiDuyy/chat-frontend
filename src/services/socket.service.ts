@@ -83,8 +83,18 @@ export interface WikiDraftStatusChangedEvent {
 }
 
 // Socket URL - từ environment variable
-const getSocketUrl = (): string => {
-  return process.env.NEXT_PUBLIC_WS_URL || "http://localhost:3001";
+export const getSocketUrl = (): string => {
+  const configured = process.env.NEXT_PUBLIC_WS_URL?.trim();
+  if (configured && configured !== "/" && configured !== "same-origin") {
+    return configured;
+  }
+  if (typeof window !== "undefined") {
+    if (window.location.port === "3002") {
+      return `${window.location.protocol}//${window.location.hostname}:3001`;
+    }
+    return window.location.origin;
+  }
+  return "http://127.0.0.1:3000";
 };
 
 let socket: Socket | null = null;

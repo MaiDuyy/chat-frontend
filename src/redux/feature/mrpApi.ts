@@ -329,11 +329,15 @@ export const mrpApi = apiSlice.injectEndpoints({
     }),
 
     // Phê duyệt bản thảo
-    approveDraft: builder.mutation<WikiPageDraft, number>({
-      query: (draftId) => ({
-        url: `/mrp/drafts/${draftId}/approve`,
-        method: 'POST',
-      }),
+    approveDraft: builder.mutation<WikiPageDraft, number | { draftId: number; force?: boolean }>({
+      query: (arg) => {
+        const draftId = typeof arg === 'number' ? arg : arg.draftId;
+        const force = typeof arg === 'object' && arg.force ? '?force=true' : '';
+        return {
+          url: `/mrp/drafts/${draftId}/approve${force}`,
+          method: 'POST',
+        };
+      },
       transformResponse: (response: WikiPageDraft) => normalizeWikiDraft(response),
       invalidatesTags: ['Tasks', 'Documents'],
     }),

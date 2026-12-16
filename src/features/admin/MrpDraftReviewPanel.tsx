@@ -71,8 +71,9 @@ function DraftCard({ draft, mode, isAdmin, onAction }: DraftCardProps) {
     }
   }
 
-  function handleApprove() {
-    run(() => approveDraft(draft.id).unwrap());
+  function handleApprove(forceArg?: boolean | React.MouseEvent) {
+    const force = forceArg === true;
+    run(() => approveDraft({ draftId: draft.id, force }).unwrap());
   }
 
   function handleReject() {
@@ -208,9 +209,18 @@ function DraftCard({ draft, mode, isAdmin, onAction }: DraftCardProps) {
 
           {/* Error */}
           {error && (
-            <p className="text-xs text-rose-600 bg-rose-500/5 border border-rose-500/20 rounded-md p-2">
-              {error}
-            </p>
+            <div className="text-xs text-rose-600 bg-rose-500/5 border border-rose-500/20 rounded-md p-2 flex items-center justify-between gap-2 flex-wrap">
+              <span>{error}</span>
+              {error.includes("Conflict detected") && isAdmin && (
+                <button
+                  onClick={() => handleApprove(true)}
+                  disabled={busy}
+                  className="px-2.5 py-1 text-xs font-semibold bg-rose-600 text-white rounded hover:bg-rose-700 transition shrink-0"
+                >
+                  Ghi đè & Duyệt (Force Approve)
+                </button>
+              )}
+            </div>
           )}
 
           {/* ===== REVIEW MODE (PENDING) ===== */}
