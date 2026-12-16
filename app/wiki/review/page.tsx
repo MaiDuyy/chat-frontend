@@ -148,13 +148,17 @@ export default function WikiReviewConsole({ isEmbedded = false }: { isEmbedded?:
   }, [activeDraft?.id]);
 
   // ── PENDING actions ──
-  const handleApprove = async () => {
+  const handleApprove = async (forceArg?: boolean | React.MouseEvent) => {
+    const force = forceArg === true;
     if (!activeDraft) return; setMessage(null);
     try {
-      await approveDraft(activeDraft.id).unwrap();
+      await approveDraft({ draftId: activeDraft.id, force }).unwrap();
       setMessage({ text: `Đã phê duyệt "${activeDraft.title}" thành công.`, type: "success" });
       setReviewerNote(""); setSelectedDraftId(null); refetchDrafts();
-    } catch (err) { setMessage({ text: (err as any)?.data?.message || "Lỗi khi phê duyệt.", type: "error" }); }
+    } catch (err) {
+      const errMsg = (err as any)?.data?.message || (err as any)?.message || "Lỗi khi phê duyệt.";
+      setMessage({ text: errMsg, type: "error" });
+    }
   };
 
   const handleReject = async () => {
@@ -285,8 +289,16 @@ export default function WikiReviewConsole({ isEmbedded = false }: { isEmbedded?:
       )}
 
       {message && (
-        <div className={`border p-3 text-xs rounded-lg ${message.type === "success" ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-400" : "bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-400"}`}>
-          {message.text}
+        <div className={`border p-3 text-xs rounded-lg flex items-center justify-between gap-2 flex-wrap ${message.type === "success" ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-400" : "bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-400"}`}>
+          <span>{message.text}</span>
+          {message.type === "error" && message.text.includes("Conflict detected") && (isSuperAdmin || isAdmin) && activeDraft && (
+            <button
+              onClick={() => handleApprove(true)}
+              className="px-2.5 py-1 text-xs font-semibold bg-rose-600 text-white rounded hover:bg-rose-700 transition shrink-0"
+            >
+              Ghi đè & Duyệt (Force Approve)
+            </button>
+          )}
         </div>
       )}
 

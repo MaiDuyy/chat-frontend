@@ -6,7 +6,7 @@ import {
   Search, X, ChevronLeft, Eye, Network,
   Folder, FileText, ChevronRight, ChevronDown, List,
   Compass, Menu, BookOpen, ArrowUpRight, Link2,
-  HelpCircle, Loader2, FolderTree, AlertTriangle,
+  HelpCircle, Loader2, FolderTree, AlertTriangle, History,
 } from "lucide-react";
 import {
   useGetWikiPageBySlugQuery,
@@ -22,6 +22,7 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { WikiIssuePanel } from "./WikiIssuePanel";
 import { WikiFixerChat } from "./WikiFixerChat";
+import { WikiRevisionDrawer } from "./WikiRevisionDrawer";
 import { useHasAnyRole } from "@/src/lib/rbac/usePermission";
 
 // ── Tree types ────────────────────────────────────────────────────────
@@ -328,6 +329,7 @@ interface ReaderProps {
 
 function WikiReader({ workspaceId, selectedSlug, systemView, navHistory, onNavigate, onBack }: ReaderProps) {
   const [showIssues, setShowIssues] = React.useState(false);
+  const [showRevisionDrawer, setShowRevisionDrawer] = React.useState(false);
   const [fixerOpen, setFixerOpen] = React.useState(false);
   const [fixerIssueId, setFixerIssueId] = React.useState<number | undefined>(undefined);
 
@@ -525,9 +527,15 @@ function WikiReader({ workspaceId, selectedSlug, systemView, navHistory, onNavig
                     </span>
                   )}
                   {pageData.version && (
-                    <span className="text-[9px] font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
+                    <button
+                      type="button"
+                      onClick={() => setShowRevisionDrawer(true)}
+                      className="inline-flex items-center gap-1 text-[9px] font-mono text-muted-foreground bg-muted hover:bg-muted/80 hover:text-foreground px-1.5 py-0.5 rounded border border-border transition-colors cursor-pointer"
+                      title="Xem lịch sử phiên bản và khôi phục"
+                    >
+                      <History className="w-2.5 h-2.5" />
                       v{pageData.version}
-                    </span>
+                    </button>
                   )}
                   <Link
                     href={`/wiki/${encodeURIComponent(selectedSlug)}${workspaceId !== "default-workspace" ? `?workspaceId=${workspaceId}` : ""}`}
@@ -647,6 +655,19 @@ function WikiReader({ workspaceId, selectedSlug, systemView, navHistory, onNavig
           slug={selectedSlug}
           issueId={fixerIssueId}
           workspaceId={workspaceId}
+        />
+      )}
+
+      {/* Wiki Revision Drawer (Task 7 & 8) */}
+      {pageData && (
+        <WikiRevisionDrawer
+          pageId={pageData.id}
+          pageTitle={pageData.title}
+          pageSlug={pageData.slug}
+          currentVersion={pageData.version}
+          currentContent={pageData.content}
+          open={showRevisionDrawer}
+          onOpenChange={setShowRevisionDrawer}
         />
       )}
     </div>

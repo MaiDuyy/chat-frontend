@@ -11,6 +11,12 @@ import { AgentTimeline } from './AgentTimeline';
 import { InlineCitationBadge } from './InlineCitationBadge';
 import { parseInlineCitations, stripIncompleteCitationTag } from '@/src/utils/citationParser';
 import type { AgentStepRecord } from '@/src/utils/streamTypes';
+import {
+    parseAIResponse,
+    extractStreamingJson,
+    formatWikiLinksAsMarkdown,
+    formatSourceLabel,
+} from './aiMessageParser';
 
 interface AIMessageBubbleProps {
     role: 'user' | 'assistant';
@@ -30,67 +36,14 @@ interface AIMessageBubbleProps {
     thoughtContent?: string;
 }
 
-function renderWikiLinks(text: string) {
-    const parts = text.split(/\[\[([^\]]+)\]\]/g);
-    return parts.map((part, i) => {
-        if (i % 2 === 1) {
-            const [, display] = part.split('|');
-            return (
-                <span key={i} className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-primary/10 text-primary text-[11px] font-medium">
-                    {display ?? part}
-                </span>
-            );
-        }
-        return <span key={i}>{part}</span>;
-    });
-}
-
-function parseAIResponse(content: string) {
-    try {
-        const jsonStart = content.indexOf('{');
-        if (jsonStart === -1) return null;
-        const jsonEnd = content.lastIndexOf('}') + 1;
-        if (jsonEnd <= jsonStart) return null;
-        return JSON.parse(content.slice(jsonStart, jsonEnd));
-    } catch {
-        return null;
-    }
-}
-
-function extractStreamingJson(content: string): { summary?: string; details?: string[] } {
-    let summary: string | undefined;
-    const details: string[] = [];
-
-    // Extract summary supporting escaped quotes \" and newlines \n
-    const summaryMatch = content.match(/"summary"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-    if (summaryMatch) {
-        summary = summaryMatch[1].replace(/\\"/g, '"').replace(/\\n/g, '\n');
-    } else {
-        const unclosedSummary = content.match(/"summary"\s*:\s*"((?:[^"\\]|\\.)*)$/);
-        if (unclosedSummary) {
-            summary = unclosedSummary[1].replace(/\\"/g, '"').replace(/\\n/g, '\n');
-        }
-    }
-
-    // Extract details items supporting escaped quotes
-    const detailsSection = content.match(/"details"\s*:\s*\[([\s\S]*?)(\]|$)/);
-    if (detailsSection) {
-        const itemsText = detailsSection[1];
-        const itemRegex = /"((?:[^"\\]|\\.)*)"/g;
-        let m: RegExpExecArray | null;
-        while ((m = itemRegex.exec(itemsText)) !== null) {
-            details.push(m[1].replace(/\\"/g, '"').replace(/\\n/g, '\n'));
-        }
-        const unclosedItem = itemsText.match(/,\s*"((?:[^"\\]|\\.)*)$/) || itemsText.match(/^\s*"((?:[^"\\]|\\.)*)$/);
-        if (unclosedItem) {
-            const raw = unclosedItem[1].replace(/\\"/g, '"').replace(/\\n/g, '\n');
-            if (raw.trim().length > 0 && !details.includes(raw)) {
-                details.push(raw);
-            }
-        }
-    }
-
-    return { summary, details };
+function renderMarkdownWithWikiLinks(text: string, className?: string) {
+    return (
+        <RichMarkdownContent
+            content={formatWikiLinksAsMarkdown(text)}
+            compact
+            className={className}
+        />
+    );
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -288,31 +241,37 @@ export function AIMessageBubble({
                         {parsed ? (
                             <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
                                 {/* Confidence badge + tools used */}
-                                {(activeConfidence || parsed?.toolsUsed?.length > 0) && (
+                                {(activeConfidence || (parsed.toolsUsed && parsed.toolsUsed.length > 0)) && (
                                     <div className="flex flex-wrap items-center gap-2">
                                         {activeConfidence && activeConfidence !== 'NONE' && (
                                             <ConfidenceBadge level={activeConfidence} score={activeScore} />
                                         )}
-                                        {parsed.toolsUsed?.length > 0 && (
+                                        {parsed.toolsUsed && parsed.toolsUsed.length > 0 && (
                                             <ToolBadges tools={parsed.toolsUsed} />
                                         )}
                                     </div>
                                 )}
 
-                                <p className="text-sm font-medium text-foreground leading-snug">
-                                    {renderWikiLinks(parsed.summary ?? '')}
-                                </p>
+                                {parsed.summary && (
+                                    <div className="text-sm font-medium text-foreground leading-snug">
+                                        {renderMarkdownWithWikiLinks(parsed.summary, 'font-medium')}
+                                    </div>
+                                )}
 
-                                <div className="space-y-2 pl-4 border-l-2 border-primary/20">
-                                    {parsed.details?.map((item: string, idx: number) => (
-                                        <div key={idx} className="flex gap-2 text-muted-foreground text-sm">
-                                            <span className="text-primary font-bold mt-0.5">•</span>
-                                            <span>{renderWikiLinks(item)}</span>
-                                        </div>
-                                    ))}
-                                </div>
+                                {parsed.details && parsed.details.length > 0 && (
+                                    <div className="space-y-2.5 pl-4 border-l-2 border-primary/20">
+                                        {parsed.details.map((item: string, idx: number) => (
+                                            <div key={idx} className="flex gap-2 text-foreground/90 text-sm items-start">
+                                                <span className="text-primary font-bold mt-0.5 shrink-0">•</span>
+                                                <div className="min-w-0 flex-1">
+                                                    {renderMarkdownWithWikiLinks(item)}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
 
-                                {parsed.sources?.length > 0 && (
+                                {parsed.sources && parsed.sources.length > 0 && (
                                     <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-border">
                                         <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest w-full mb-1">
                                             Tài liệu tham khảo
@@ -322,14 +281,14 @@ export function AIMessageBubble({
                                                 key={i}
                                                 className="px-2 py-1 bg-muted border border-border rounded-md text-[11px] text-foreground font-medium"
                                             >
-                                                {src}
+                                                {formatSourceLabel(src)}
                                             </span>
                                         ))}
                                     </div>
                                 )}
 
                                 {/* Suggested follow-up questions */}
-                                {!isStreaming && parsed.suggestedFollowUps?.length > 0 && (
+                                {!isStreaming && parsed.suggestedFollowUps && parsed.suggestedFollowUps.length > 0 && (
                                     <div className="pt-3 border-t border-border">
                                         <div className="flex items-center gap-1.5 mb-2">
                                             <MessageSquarePlus className="w-3 h-3 text-muted-foreground" />
@@ -356,41 +315,60 @@ export function AIMessageBubble({
                                     </div>
                                 )}
                             </div>
-                        ) : isAssistant && isStreaming && content.trim().startsWith('{') ? (
+                        ) : isAssistant && content.trim().startsWith('{') ? (
                             <div className="space-y-4 py-2">
-                                <div className="flex items-center gap-3">
-                                    <div className="flex gap-1.5">
-                                        <div className="w-2 h-2 bg-primary rounded-full animate-bounce [animation-delay:-0.3s]" />
-                                        <div className="w-2 h-2 bg-primary rounded-full animate-bounce [animation-delay:-0.15s]" />
-                                        <div className="w-2 h-2 bg-primary rounded-full animate-bounce" />
+                                {isStreaming && (
+                                    <div className="flex items-center gap-3">
+                                        <div className="flex gap-1.5">
+                                            <div className="w-2 h-2 bg-primary rounded-full animate-bounce [animation-delay:-0.3s]" />
+                                            <div className="w-2 h-2 bg-primary rounded-full animate-bounce [animation-delay:-0.15s]" />
+                                            <div className="w-2 h-2 bg-primary rounded-full animate-bounce" />
+                                        </div>
+                                        <span className="text-xs font-bold text-primary uppercase tracking-widest animate-pulse">
+                                            Đang tổng hợp câu trả lời
+                                        </span>
                                     </div>
-                                    <span className="text-xs font-bold text-primary uppercase tracking-widest animate-pulse">
-                                        Đang tổng hợp câu trả lời
-                                    </span>
-                                </div>
+                                )}
                                 {(() => {
                                     const { summary, details } = extractStreamingJson(content);
+                                    const hasExtracted = Boolean(summary) || (details && details.length > 0);
+                                    if (!hasExtracted && !isStreaming) {
+                                        return (
+                                            <div className="flex items-center gap-2 p-3 rounded-md bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 text-xs text-amber-700 dark:text-amber-400">
+                                                <AlertCircle className="w-4 h-4 shrink-0" />
+                                                <span>Phản hồi trước đó bị gián đoạn trước khi hoàn tất. Vui lòng thử hỏi lại.</span>
+                                            </div>
+                                        );
+                                    }
                                     return (
                                         <div className="space-y-3">
                                             {summary && (
-                                                <p className="text-sm font-medium text-foreground animate-in fade-in duration-500">
-                                                    {summary}
-                                                    {(!details || details.length === 0) && (
-                                                        <span className="inline-block w-1.5 h-4 bg-primary ml-1 animate-pulse align-middle" />
+                                                <div className="text-sm font-medium text-foreground animate-in fade-in duration-500">
+                                                    {renderMarkdownWithWikiLinks(
+                                                        summary + (isStreaming && (!details || details.length === 0) ? ' ▌' : ''),
+                                                        'font-medium'
                                                     )}
-                                                </p>
+                                                </div>
                                             )}
                                             {details && details.length > 0 && (
-                                                <ul className="space-y-1.5 text-sm text-foreground/90 pl-4 border-l-2 border-primary/20">
+                                                <div className="space-y-2 pl-4 border-l-2 border-primary/20">
                                                     {details.map((d, idx) => (
-                                                        <li key={idx} className="leading-relaxed animate-in fade-in duration-300">
-                                                            {renderWikiLinks(d)}
-                                                            {idx === details.length - 1 && (
-                                                                <span className="inline-block w-1.5 h-4 bg-primary ml-1 animate-pulse align-middle" />
-                                                            )}
-                                                        </li>
+                                                        <div key={idx} className="flex gap-2 text-sm text-foreground/90 items-start animate-in fade-in duration-300">
+                                                            <span className="text-primary font-bold mt-0.5 shrink-0">•</span>
+                                                            <div className="min-w-0 flex-1">
+                                                                {renderMarkdownWithWikiLinks(
+                                                                    d + (isStreaming && idx === details.length - 1 ? ' ▌' : '')
+                                                                )}
+                                                            </div>
+                                                        </div>
                                                     ))}
-                                                </ul>
+                                                </div>
+                                            )}
+                                            {!isStreaming && (
+                                                <div className="flex items-center gap-2 p-2.5 rounded-md bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 text-xs text-amber-700 dark:text-amber-400">
+                                                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                                    <span>Phản hồi này chưa hoàn tất đầy đủ (có thể bị gián đoạn khi truyền).</span>
+                                                </div>
                                             )}
                                         </div>
                                     );

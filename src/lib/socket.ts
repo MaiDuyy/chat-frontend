@@ -5,6 +5,7 @@
 
 import { io, Socket } from 'socket.io-client';
 import { store } from '@/src/redux/store';
+import { getSocketUrl } from '@/src/services/socket.service';
 
 // Event types
 export interface MessageEvent {
@@ -70,7 +71,7 @@ class SocketManager {
       return;
     }
 
-    const url = process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:3001';
+    const url = getSocketUrl();
     
     this.socket = io(url, {
       auth: {
