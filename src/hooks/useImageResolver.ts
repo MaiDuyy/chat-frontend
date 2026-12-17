@@ -9,10 +9,22 @@ export type ImageResolverState = {
   loading: boolean;
 };
 
-const EMPTY: ImageResolverState = {
+type InternalState = {
+  resolvedKey: string;
+  resolved: Record<string, string>;
+  denied: Set<string>;
+};
+
+const EMPTY_STATE: ImageResolverState = {
   resolved: {},
   denied: new Set(),
   loading: false,
+};
+
+const INITIAL_INTERNAL: InternalState = {
+  resolvedKey: "",
+  resolved: {},
+  denied: new Set(),
 };
 
 /**
@@ -20,7 +32,7 @@ const EMPTY: ImageResolverState = {
  * Re-runs whenever the set of ids changes.
  */
 export function useImageResolver(ids: string[]): ImageResolverState {
-  const [state, setState] = useState<ImageResolverState>(EMPTY);
+  const [internal, setInternal] = useState<InternalState>(INITIAL_INTERNAL);
   const [resolveWikiImages] = useResolveWikiImagesMutation();
   const reqId = useRef(0);
 
@@ -29,27 +41,53 @@ export function useImageResolver(ids: string[]): ImageResolverState {
 
   useEffect(() => {
     if (!key) {
-      setState(EMPTY);
       return;
     }
     const myReq = ++reqId.current;
-    setState((s) => ({ ...s, loading: true }));
+    const requestedIds = key.split(",");
 
-    resolveWikiImages({ ids: key.split(",") })
+    resolveWikiImages({ ids: requestedIds })
       .unwrap()
       .then((res) => {
         if (myReq !== reqId.current) return;
-        setState({
-          resolved: res.resolved || {},
-          denied: new Set(res.denied || []),
-          loading: false,
+        const normalizedResolved: Record<string, string> = {};
+        if (res?.resolved) {
+          for (const [id, url] of Object.entries(res.resolved)) {
+            normalizedResolved[id.toLowerCase()] = url;
+          }
+        }
+        const normalizedDenied = new Set((res?.denied || []).map((id) => id.toLowerCase()));
+        setInternal({
+          resolvedKey: key,
+          resolved: normalizedResolved,
+          denied: normalizedDenied,
         });
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (myReq !== reqId.current) return;
-        setState({ resolved: {}, denied: new Set(), loading: false });
+        const status =
+          err && typeof err === "object" && "status" in err
+            ? (err as { status?: number | string }).status
+            : undefined;
+        console.warn("[useImageResolver] Failed to resolve wiki images:", status, err);
+        const isForbidden = status === 401 || status === 403 || status === "401" || status === "403";
+        setInternal({
+          resolvedKey: key,
+          resolved: {},
+          denied: isForbidden ? new Set(requestedIds.map((id) => id.toLowerCase())) : new Set(),
+        });
       });
   }, [key, resolveWikiImages]);
 
-  return state;
+  if (!key) {
+    return EMPTY_STATE;
+  }
+  if (internal.resolvedKey !== key) {
+    return { resolved: {}, denied: EMPTY_STATE.denied, loading: true };
+  }
+  return {
+    resolved: internal.resolved,
+    denied: internal.denied,
+    loading: false,
+  };
 }

@@ -23,13 +23,18 @@ export function WikiImage({
   const match = src?.match(/\/api\/wiki\/images\/raw\/([0-9a-fA-F-]{36})/i);
   const uuid = match ? match[1] : null;
 
-  const { data: blobUrl, isLoading: isImageLoading, error: imageError } = useFetchWikiImageRawQuery(uuid || "", {
+  const {
+    data: blobUrl,
+    isLoading: isImageLoading,
+    isFetching: isImageFetching,
+    error: imageError,
+  } = useFetchWikiImageRawQuery(uuid || "", {
     skip: !uuid || status !== "ok",
   });
 
   let effectiveStatus = status;
   if (uuid && status === "ok") {
-    if (isImageLoading) {
+    if (isImageLoading || (isImageFetching && !blobUrl)) {
       effectiveStatus = "loading";
     } else if (imageError) {
       const errStatus = imageError && typeof imageError === "object" && "status" in imageError
@@ -40,10 +45,12 @@ export function WikiImage({
       } else {
         effectiveStatus = "missing";
       }
+    } else if (!blobUrl) {
+      effectiveStatus = "loading";
     }
   }
 
-  const displaySrc = blobUrl || src;
+  const displaySrc = uuid ? blobUrl : src;
 
   if (effectiveStatus === "loading") {
     return (

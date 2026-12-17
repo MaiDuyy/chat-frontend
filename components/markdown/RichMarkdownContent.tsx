@@ -9,6 +9,16 @@ import rehypeHighlight from 'rehype-highlight';
 import 'katex/dist/katex.min.css';
 import dynamic from 'next/dynamic';
 import { cn } from '@/lib/utils';
+import { useImageResolver } from '@/src/hooks/useImageResolver';
+import { WikiImage } from '@/app/wiki/components/WikiImage';
+
+const IMAGE_REF_RE = /image:\/\/([0-9a-fA-F-]{36})/g;
+
+function richMarkdownUrlTransform(url: string): string {
+  if (url.startsWith('image://')) return url;
+  if (/^(https?:|mailto:|tel:|#|\/|\.\/|\.\.\/)/i.test(url)) return url;
+  return '';
+}
 
 const MermaidBlock = dynamic(
   () => import('./MermaidBlock').then((m) => m.MermaidBlock),
@@ -61,6 +71,14 @@ export function RichMarkdownContent({
 }: RichMarkdownContentProps) {
   const styles = getRichMarkdownStyles(isInverted, compact);
 
+  const imageIds = React.useMemo(() => {
+    if (!content || !content.includes('image://')) return [];
+    const out = new Set<string>();
+    for (const m of content.matchAll(IMAGE_REF_RE)) out.add(m[1].toLowerCase());
+    return Array.from(out);
+  }, [content]);
+  const imageResolver = useImageResolver(imageIds);
+
   return (
     <div
       className={cn(
@@ -72,6 +90,7 @@ export function RichMarkdownContent({
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex, rehypeHighlight]}
+        urlTransform={richMarkdownUrlTransform}
         components={{
           h1: ({ node: _node, ...props }) => (
             <h1
@@ -146,6 +165,27 @@ export function RichMarkdownContent({
                 {children}
               </a>
             );
+          },
+          img: ({ node: _node, src, alt }) => {
+            const srcStr = typeof src === 'string' ? src : '';
+            const altStr = typeof alt === 'string' ? alt : '';
+            if (!srcStr.startsWith('image://')) {
+              return (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={srcStr}
+                  alt={altStr}
+                  loading="lazy"
+                  className="rounded-lg border border-border max-w-full my-3 mx-auto"
+                />
+              );
+            }
+            const uuid = srcStr.slice('image://'.length).toLowerCase();
+            const url = imageResolver.resolved[uuid];
+            if (url) return <WikiImage src={url} alt={altStr} status="ok" />;
+            if (imageResolver.denied.has(uuid)) return <WikiImage alt={altStr} status="denied" />;
+            if (imageResolver.loading) return <WikiImage alt={altStr} status="loading" />;
+            return <WikiImage alt={altStr} status="missing" />;
           },
           code({ node: _node, className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || '');
