@@ -397,7 +397,7 @@ export default function WikiPageDetail() {
               </div>
 
               {/* Markdown Content Render */}
-              <WikiContent markdown={page.content} allPages={allPages} />
+              <WikiContent markdown={page.content} allPages={allPages} currentSlug={page.slug} />
 
               {slug === "index" && (
                 <div className="mt-6 border-t border-border pt-6 w-full">

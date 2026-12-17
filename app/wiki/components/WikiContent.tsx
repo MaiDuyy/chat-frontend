@@ -4,13 +4,16 @@ import React from "react";
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy, ExternalLink, Hash, Info, List } from "lucide-react";
+import { AlertTriangle, Check, Copy, ExternalLink, Hash, Info, Lightbulb, List } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { WikiImage } from "./WikiImage";
 import { useImageResolver } from "@/src/hooks/useImageResolver";
-import { resolveWikiSlug } from "@/src/utils/wiki-utils";
+import { cleanRawWikiTarget, resolveLiveWikiSlug, resolveWikiSlug, stripWikiTypePrefix } from "@/src/utils/wiki-utils";
 
 const IMAGE_REF_RE = /image:\/\/([0-9a-fA-F-]{36})/g;
+const LEAKED_SOURCE_CONTEXT_RE = /\s*\[Source Context:\s*[^\]]*\]/g;
+const WIKILINK_RE = /\[\[([^\]|]+?)(?:\\?\|([^\]]+))?\]\]/g;
+const CODE_SPLIT_RE = /(```[\s\S]*?```|`[^`\n]+`)/g;
 
 function wikiUrlTransform(url: string): string {
   if (url.startsWith("image://")) return url;
@@ -18,18 +21,51 @@ function wikiUrlTransform(url: string): string {
   return "";
 }
 
-export function preprocessWikilinks(md: string, allPages?: { title: string; slug: string }[]): string {
-  let processed = md.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, (_match, target, label) => {
-    const resolved = resolveWikiSlug(target, allPages);
-    return `[${label}](/wiki/${resolved})`;
-  });
+function isSameWikiPage(resolvedSlug: string, currentSlug?: string): boolean {
+  if (!currentSlug) return false;
+  const a = resolvedSlug.trim().toLowerCase();
+  const b = currentSlug.trim().toLowerCase();
+  return a === b || stripWikiTypePrefix(a) === stripWikiTypePrefix(b);
+}
 
-  processed = processed.replace(/\[\[([^\]]+)\]\]/g, (_match, target) => {
-    const resolved = resolveWikiSlug(target, allPages);
-    return `[${target}](/wiki/${resolved})`;
-  });
+export function preprocessWikilinks(
+  md: string,
+  allPages?: { title: string; slug: string }[],
+  currentSlug?: string
+): string {
+  if (!md) return "";
+  const hasPageIndex = Boolean(allPages && allPages.length > 0);
 
-  return processed;
+  return md
+    .split(CODE_SPLIT_RE)
+    .map((segment, idx) => {
+      // Preserve fenced code blocks and inline code untouched
+      if (idx % 2 === 1) return segment;
+
+      const withoutLeakedContext = segment.replace(LEAKED_SOURCE_CONTEXT_RE, "");
+      return withoutLeakedContext.replace(WIKILINK_RE, (_match, rawTarget: string, rawLabel?: string) => {
+        const cleanedTarget = cleanRawWikiTarget(rawTarget);
+        const displayLabel = (rawLabel ?? "").trim() || cleanedTarget;
+        if (!cleanedTarget) return displayLabel;
+
+        if (hasPageIndex) {
+          // Strict RBAC + WeKnora dead-link hiding: if target is not in accessible allPages
+          // (restricted page or dead link) or points to the current page itself, render as plain text.
+          const liveSlug = resolveLiveWikiSlug(cleanedTarget, allPages);
+          if (!liveSlug || isSameWikiPage(liveSlug, currentSlug)) {
+            return displayLabel;
+          }
+          return `[${displayLabel}](/wiki/${liveSlug})`;
+        }
+
+        const fallbackSlug = resolveWikiSlug(cleanedTarget, allPages);
+        if (!fallbackSlug || isSameWikiPage(fallbackSlug, currentSlug)) {
+          return displayLabel;
+        }
+        return `[${displayLabel}](/wiki/${fallbackSlug})`;
+      });
+    })
+    .join("");
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -72,13 +108,18 @@ export function WikiContent({
   onWikiLinkClick,
   linkSuffix = "",
   allPages,
+  currentSlug,
 }: {
   markdown: string;
   onWikiLinkClick?: (slug: string) => void;
   linkSuffix?: string;
   allPages?: { title: string; slug: string }[];
+  currentSlug?: string;
 }) {
-  const processed = React.useMemo(() => preprocessWikilinks(markdown, allPages), [markdown, allPages]);
+  const processed = React.useMemo(
+    () => preprocessWikilinks(markdown, allPages, currentSlug),
+    [markdown, allPages, currentSlug]
+  );
   const headings = React.useMemo(() => extractHeadings(markdown), [markdown]);
   const [activeHeading, setActiveHeading] = React.useState<string | null>(null);
 
@@ -268,12 +309,78 @@ export function WikiContent({
                 </div>
               );
             },
-            blockquote: ({ children }) => (
-              <blockquote className="border-l-4 border-primary pl-4 my-4 italic text-muted-foreground bg-muted/20 py-2 pr-2 rounded-r flex gap-2 items-start">
-                <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                <div>{children}</div>
-              </blockquote>
-            ),
+            blockquote: ({ children }) => {
+              const extractFirstText = (node: React.ReactNode): string => {
+                if (typeof node === "string") return node;
+                if (Array.isArray(node)) {
+                  for (const item of node) {
+                    const text = extractFirstText(item);
+                    if (text) return text;
+                  }
+                }
+                if (React.isValidElement(node)) {
+                  return extractFirstText((node.props as { children?: React.ReactNode }).children);
+                }
+                return "";
+              };
+
+              const stripCalloutTag = (node: React.ReactNode): React.ReactNode => {
+                if (typeof node === "string") {
+                  return node.replace(/^\[!(warning|caution|danger|tip|note|info)\]\s*/i, "");
+                }
+                if (Array.isArray(node)) {
+                  let stripped = false;
+                  return node.map((child) => {
+                    if (stripped) return child;
+                    const next = stripCalloutTag(child);
+                    if (next !== child) stripped = true;
+                    return next;
+                  });
+                }
+                if (React.isValidElement(node)) {
+                  const props = node.props as { children?: React.ReactNode };
+                  if (props.children !== undefined) {
+                    const nextChildren = stripCalloutTag(props.children);
+                    if (nextChildren !== props.children) {
+                      return React.cloneElement(node as React.ReactElement<{ children?: React.ReactNode }>, {
+                        children: nextChildren,
+                      });
+                    }
+                  }
+                }
+                return node;
+              };
+
+              const firstText = extractFirstText(children).trim();
+              const calloutMatch = firstText.match(/^\[!(warning|caution|danger|tip|note|info)\]/i);
+              const calloutType = calloutMatch ? calloutMatch[1].toLowerCase() : null;
+              const cleanedChildren = calloutType ? stripCalloutTag(children) : children;
+
+              if (calloutType === "warning" || calloutType === "caution" || calloutType === "danger") {
+                return (
+                  <blockquote className="border-l-4 border-amber-500 pl-4 my-4 not-italic text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/30 py-3 pr-3 rounded-r-md flex gap-2.5 items-start">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1 [&>p]:text-amber-900 dark:[&>p]:text-amber-200 [&>p]:mb-1.5 [&>p:last-child]:mb-0">
+                      {cleanedChildren}
+                    </div>
+                  </blockquote>
+                );
+              }
+              if (calloutType === "tip") {
+                return (
+                  <blockquote className="border-l-4 border-emerald-500 pl-4 my-4 not-italic text-emerald-900 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 py-3 pr-3 rounded-r-md flex gap-2.5 items-start">
+                    <Lightbulb className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1 [&>p:last-child]:mb-0">{cleanedChildren}</div>
+                  </blockquote>
+                );
+              }
+              return (
+                <blockquote className="border-l-4 border-primary pl-4 my-4 italic text-muted-foreground bg-muted/20 py-2 pr-2 rounded-r flex gap-2 items-start">
+                  <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1 [&>p:last-child]:mb-0">{cleanedChildren}</div>
+                </blockquote>
+              );
+            },
             ul: ({ children }) => (
               <ul className="list-disc list-outside pl-5 mb-4 space-y-1.5 text-sm text-foreground/80">
                 {children}

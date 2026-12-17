@@ -539,6 +539,7 @@ export default function WikiGraphPage() {
                     markdown={pageData.content}
                     onWikiLinkClick={handleDrawerLinkClick}
                     allPages={graphData.nodes}
+                    currentSlug={pageData.slug}
                   />
                 </div>
 

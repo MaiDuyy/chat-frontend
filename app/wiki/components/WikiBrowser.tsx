@@ -618,6 +618,7 @@ function WikiReader({ workspaceId, selectedSlug, systemView, navHistory, onNavig
               markdown={pageData.content}
               onWikiLinkClick={onNavigate}
               allPages={allPages}
+              currentSlug={pageData.slug}
             />
 
             {/* Source doc */}
