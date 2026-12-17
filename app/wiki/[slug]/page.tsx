@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   useGetWikiPageBySlugQuery,
   useGetDraftsByWorkspaceQuery,
@@ -11,10 +11,12 @@ import {
   useRejectDraftMutation,
   useRequestChangesOnDraftMutation
 } from "@/src/redux/feature/mrpApi";
+import { useGetAdminWikiPageBySlugQuery, useGetAdminWikiMetadataQuery } from "@/src/redux/feature/adminApi";
 import { WikiContent } from "../components/WikiContent";
 import { WikiDraftBanner } from "../components/WikiDraftBanner";
 import { WikiBacklinks } from "../components/WikiBacklinks";
 import { WikiPageTree } from "../components/WikiPageTree";
+import { WikiIndexBrowser } from "../components/WikiIndexBrowser";
 import { WikiGraphMini } from "../components/WikiGraph/WikiGraphMini";
 import { WikiSearchDialog } from "../components/WikiSearchDialog";
 import { getPageType } from "../components/WikilinkAutocomplete";
@@ -22,6 +24,9 @@ import { useHasRole } from "@/src/lib/rbac/usePermission";
 import { useSelector } from "react-redux";
 import { WikiAIChatPanel, WikiAIChatButton } from "../components/WikiAIChatPanel";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { useGetUserWorkspacesQuery } from "@/src/redux/feature/workspaceApi";
+import { useListDepartmentsQuery } from "@/src/redux/feature/departmentApi";
+import { formatScopeLabel } from "@/src/utils/scope-utils";
 import {
   Calendar,
   Layers,
@@ -33,26 +38,87 @@ import {
   FileEdit,
   Tag,
   Search,
-  Menu
+  Menu,
+  Globe
 } from "lucide-react";
+import { WikiSecurityBadge } from "../components/WikiSecurityBadge";
 
 export default function WikiPageDetail() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const slug = params.slug as string;
   const currentWorkspaceId = useSelector((state: any) => state.workspace.currentWorkspaceId);
-  const workspaceId = currentWorkspaceId || "default-workspace";
 
   // RBAC checks
   const isSuperAdmin = useHasRole("SUPER_ADMIN");
   const isAdmin = useHasRole("ADMIN");
   const isWorkspaceManager = useHasRole("WORKSPACE_MANAGER");
   const canManageWiki = isSuperAdmin || isAdmin || isWorkspaceManager;
+  const isSystemAdmin = isSuperAdmin || isAdmin;
 
-  // RTK Queries
-  const { data: page, isLoading: isPageLoading, error: pageError } = useGetWikiPageBySlugQuery({ slug, workspaceId });
-  const { data: allPages } = useGetWikiPagesMetadataQuery({ workspaceId });
-  const { data: drafts, isLoading: isDraftsLoading, refetch: refetchDrafts } = useGetDraftsByWorkspaceQuery(workspaceId, { skip: !canManageWiki });
+  const { data: workspaces = [] } = useGetUserWorkspacesQuery();
+  const { data: departments = [] } = useListDepartmentsQuery();
+
+  // Admin users always use the global slug query so workspace scoping never blocks them.
+  // urlWorkspaceId (if present) is used as a preference hint to resolve slug conflicts.
+  const urlWorkspaceId = searchParams.get("workspaceId");
+  const isAdminGlobalView = isSystemAdmin; // Admins can always view any page globally
+
+  // For scoped query: use URL param > Redux workspace > fallback
+  const workspaceId = (urlWorkspaceId && urlWorkspaceId !== 'all' && urlWorkspaceId !== 'GLOBAL' && urlWorkspaceId !== 'ALL')
+    ? urlWorkspaceId
+    : (currentWorkspaceId || "default-workspace");
+
+  // Preferred workspace for conflict resolution (undefined means "pick most recent globally")
+  const preferredWorkspaceId = (urlWorkspaceId && urlWorkspaceId !== 'all' && urlWorkspaceId !== 'GLOBAL' && urlWorkspaceId !== 'ALL')
+    ? urlWorkspaceId
+    : (currentWorkspaceId ?? undefined);
+
+  // Admin global slug query — always active for ADMIN/SUPER_ADMIN
+  const { data: adminPage, isLoading: isAdminPageLoading, error: adminPageError } =
+    useGetAdminWikiPageBySlugQuery(
+      { slug, workspaceId: preferredWorkspaceId },
+      { skip: !isAdminGlobalView }
+    );
+
+  // Standard scoped slug query — only for non-admin users
+  const { data: scopedPage, isLoading: isScopedPageLoading, error: scopedPageError } =
+    useGetWikiPageBySlugQuery(
+      { slug, workspaceId },
+      { skip: isAdminGlobalView }
+    );
+
+  const page = isAdminGlobalView ? adminPage : scopedPage;
+  const isPageLoading = isAdminGlobalView ? isAdminPageLoading : isScopedPageLoading;
+  const pageError = isAdminGlobalView ? adminPageError : scopedPageError;
+
+  const scopeLabel = page ? formatScopeLabel({
+    workspaceId: page.workspaceId,
+    departmentId: page.departmentId,
+    workspaces,
+    departments
+  }) : '';
+
+
+  // Metadata for backlinks & mini-graph:
+  // Admins use global metadata so backlinks from ALL workspaces are resolved correctly.
+  // Non-admins use the page's own workspace scope. Fallback to active workspaceId for global pages.
+  const metadataWorkspaceId = (page?.workspaceId && page.workspaceId !== 'default-workspace' && page.workspaceId !== 'GLOBAL' && page.workspaceId !== 'ALL')
+    ? page.workspaceId
+    : workspaceId;
+  const { data: adminAllPages } = useGetAdminWikiMetadataQuery(undefined, { skip: !isAdminGlobalView });
+  const { data: scopedAllPages } = useGetWikiPagesMetadataQuery(
+    { workspaceId: metadataWorkspaceId },
+    { skip: isAdminGlobalView }
+  );
+  const allPages = isAdminGlobalView ? adminAllPages : scopedAllPages;
+
+  // Drafts: scope to page's actual workspace
+  const { data: drafts, refetch: refetchDrafts } = useGetDraftsByWorkspaceQuery(
+    metadataWorkspaceId,
+    { skip: !canManageWiki }
+  );
 
   // Review mutations
   const [approveDraft, { isLoading: isApproving }] = useApproveDraftMutation();
@@ -205,7 +271,7 @@ export default function WikiPageDetail() {
     <div className="font-sans flex gap-3 w-full text-foreground mx-auto p-2 md:p-3 h-full overflow-y-auto text-xs md:text-sm relative">
       {/* Collapsible Left Sidebar */}
       <div className="hidden md:block">
-        <WikiPageTree activeSlug={slug} />
+        <WikiPageTree activeSlug={slug} workspaceId={isAdminGlobalView ? "all" : workspaceId} />
       </div>
 
       {/* Mobile Floating Wiki Tree Toggle */}
@@ -221,7 +287,7 @@ export default function WikiPageDetail() {
           </SheetTrigger>
           <SheetContent side="left" className="p-0 w-72 bg-card border-r border-border">
             <div className="h-full p-3 overflow-y-auto select-none">
-              <WikiPageTree activeSlug={slug} />
+              <WikiPageTree activeSlug={slug} workspaceId={isAdminGlobalView ? "all" : workspaceId} />
             </div>
           </SheetContent>
         </Sheet>
@@ -266,8 +332,13 @@ export default function WikiPageDetail() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            {isAdminGlobalView && (
+              <span className="flex items-center gap-1 text-[9px] font-mono font-bold bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 px-1.5 py-0.5 rounded-md">
+                <Globe className="w-3 h-3" /> ADMIN · ALL
+              </span>
+            )}
             <span className="text-[9px] font-mono font-bold bg-muted px-1.5 py-0.5 rounded-md border border-border text-muted-foreground">
-              Workspace: {page.workspaceId}
+              Phạm vi: {scopeLabel}
             </span>
             <span className="text-[9px] font-mono font-bold bg-muted px-1.5 py-0.5 rounded-md border border-border text-muted-foreground">
               Phiên bản: V.{page.version}
@@ -296,9 +367,18 @@ export default function WikiPageDetail() {
             <div className="border border-border bg-card p-3 md:p-4.5 rounded-lg shadow-md max-w-[72ch] lg:max-w-[65ch] mx-auto w-full">
               {/* Title block */}
               <div className="flex flex-col gap-1.5 border-b pb-2 mb-4">
-                <h1 className="text-lg md:text-xl font-bold text-foreground leading-snug">
-                  {page.title}
-                </h1>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-lg md:text-xl font-bold text-foreground leading-snug">
+                    {page.title}
+                  </h1>
+                  {page.securityClassification && (
+                    <WikiSecurityBadge
+                      classification={page.securityClassification}
+                      departmentId={page.departmentId}
+                      allowedRoles={page.allowedRoles}
+                    />
+                  )}
+                </div>
                 
                 {/* Tags & quick info */}
                 {tagsList.length > 0 && (
@@ -318,6 +398,12 @@ export default function WikiPageDetail() {
 
               {/* Markdown Content Render */}
               <WikiContent markdown={page.content} allPages={allPages} />
+
+              {slug === "index" && (
+                <div className="mt-6 border-t border-border pt-6 w-full">
+                  <WikiIndexBrowser workspaceId={workspaceId} />
+                </div>
+              )}
             </div>
 
           </div>
@@ -360,7 +446,12 @@ export default function WikiPageDetail() {
                     {page.sourceDocumentId && (
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground flex items-center gap-1"><Shield className="w-3 h-3" /> ID Nguồn thô</span>
-                        <span className="font-mono font-bold text-primary">{page.sourceDocumentId}</span>
+                        <Link
+                          href={`/knowledge/${page.sourceDocumentId}`}
+                          className="font-mono font-bold text-primary hover:underline transition-colors cursor-pointer"
+                        >
+                          {page.sourceDocumentId}
+                        </Link>
                       </div>
                     )}
                   </div>

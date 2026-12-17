@@ -42,7 +42,29 @@ type Props = {
   mini?: boolean;
   height?: number;
   onNodeClick?: (slug: string) => void;
+  onNodeDoubleClick?: (slug: string) => void;
+  communityMap?: Record<string, number>;
+  /** All type counts (before filtering) — enables clickable legend */
+  allTypeCounts?: Record<string, number>;
+  /** Which types are currently active (used to dim legend items) */
+  activeTypes?: Set<string>;
+  /** Called when user clicks a legend item */
+  onTypeToggle?: (type: string) => void;
 };
+
+const COMMUNITY_COLORS = [
+  "#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6",
+  "#ec4899", "#06b6d4", "#f97316", "#14b8a6", "#a855f7",
+];
+
+function getCommunityNodeColors(communityId: number, isDark: boolean): { bg: string; border: string; text: string } {
+  const color = COMMUNITY_COLORS[communityId % COMMUNITY_COLORS.length];
+  return {
+    bg: isDark ? `${color}33` : `${color}22`,
+    border: color,
+    text: isDark ? color : color,
+  };
+}
 
 // Dynamic theme colors helper
 function getGraphNodeColors(type: string, isDark: boolean): { bg: string; border: string; text: string } {
@@ -108,6 +130,11 @@ export function WikiGraph({
   mini = false,
   height,
   onNodeClick,
+  onNodeDoubleClick,
+  communityMap,
+  allTypeCounts,
+  activeTypes,
+  onTypeToggle,
 }: Props) {
   const router = useRouter();
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -124,6 +151,9 @@ export function WikiGraph({
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return () => obs.disconnect();
   }, []);
+
+  const [colorMode, setColorMode] = React.useState<"pageType" | "community">("pageType");
+  const hasCommunities = communityMap && Object.keys(communityMap).length > 0;
 
   const EDGE_COLOR = isDarkMode ? "rgba(71, 85, 105, 0.55)" : "rgba(203, 213, 225, 0.85)"; // stroke-slate-700 / stroke-slate-300 mờ
   const EDGE_HIGHLIGHT = isDarkMode ? "#3b82f6" : "#2563eb"; // Project primary blue highlight
@@ -304,7 +334,9 @@ export function WikiGraph({
       const n = rawNode as Node;
       if (n.x === undefined || n.y === undefined) return;
       const r = nodeRadius(n.degree ?? 0, mini);
-      const nodeColors = getGraphNodeColors(n.page_type, isDarkMode);
+      const nodeColors = (colorMode === "community" && communityMap && communityMap[n.id] !== undefined)
+        ? getCommunityNodeColors(communityMap[n.id], isDarkMode)
+        : getGraphNodeColors(n.page_type, isDarkMode);
       const hovered = hoveredIdRef.current;
       const neighborSet = neighborIdsRef.current;
       const isHovered = hovered === n.id;
@@ -361,7 +393,7 @@ export function WikiGraph({
         ctx.globalAlpha = 1;
       }
     },
-    [mini, centerSlug, hoverVersion]
+    [mini, centerSlug, hoverVersion, colorMode, communityMap, isDarkMode]
   );
 
   const linkColor = React.useCallback(
@@ -393,7 +425,7 @@ export function WikiGraph({
     (rawNode: object) => {
       const n = rawNode as Node;
       if (onNodeClick) onNodeClick(n.id);
-      else router.push(`/wiki/${n.id}`);
+      else router.push(`/wiki/${encodeURIComponent(n.id)}`);
     },
     [onNodeClick, router]
   );
@@ -463,6 +495,10 @@ export function WikiGraph({
         linkColor={linkColor}
         linkWidth={linkWidth}
         onNodeClick={handleNodeClick}
+        onNodeDoubleClick={(rawNode: object) => {
+          const n = rawNode as Node;
+          if (onNodeDoubleClick) onNodeDoubleClick(n.id);
+        }}
         onNodeHover={handleNodeHover}
         cooldownTicks={mini ? 50 : 90}
         d3AlphaDecay={0.06}
@@ -498,30 +534,41 @@ export function WikiGraph({
         </div>
       )}
 
-      {/* Legend */}
+      {/* Legend — clickable to toggle type filters */}
       {!mini && (
         <div className="absolute bottom-3 left-3 border border-border bg-card/90 backdrop-blur-sm p-2 rounded-lg shadow-md text-[10.5px] font-sans max-w-[200px] select-none">
-          <div className="mb-2 font-mono font-extrabold text-[10px] text-muted-foreground uppercase tracking-wider">CHÚ GIẢI LOẠI</div>
-          <div className="flex flex-col gap-1.5">
-            {Object.entries(typeCounts)
+          <div className="mb-2 font-mono font-extrabold text-[10px] text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+            CHÚ GIẢI LOẠI
+            {onTypeToggle && (
+              <span className="text-[8px] normal-case font-normal opacity-60">(click để lọc)</span>
+            )}
+          </div>
+          <div className="flex flex-col gap-1">
+            {Object.entries(allTypeCounts ?? typeCounts)
               .sort((a, b) => b[1] - a[1])
               .map(([type, count]) => {
                 const nodeColors = getGraphNodeColors(type, isDarkMode);
+                const isActive = !activeTypes || activeTypes.has(type);
                 return (
-                  <div
+                  <button
                     key={type}
-                    className="flex items-center gap-2 px-1 py-0.5"
+                    onClick={() => onTypeToggle?.(type)}
+                    className={`flex items-center gap-2 px-1.5 py-1 rounded-md w-full text-left transition-all ${
+                      onTypeToggle ? "cursor-pointer hover:bg-muted/60" : "cursor-default"
+                    } ${!isActive ? "opacity-40" : ""}`}
                   >
                     <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0 border"
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border transition-all"
                       style={{
-                        background: nodeColors.bg,
+                        background: isActive ? nodeColors.bg : "transparent",
                         borderColor: nodeColors.border,
                       }}
                     />
-                    <span className="text-foreground font-bold">{wikiTypeGroupLabel(type)}</span>
-                    <span className="text-muted-foreground ml-auto font-mono">{count}</span>
-                  </div>
+                    <span className={`font-bold transition-colors ${isActive ? "text-foreground" : "text-muted-foreground line-through"}`}>
+                      {wikiTypeGroupLabel(type)}
+                    </span>
+                    <span className="text-muted-foreground ml-auto font-mono text-[9px]">{count}</span>
+                  </button>
                 );
               })}
           </div>
@@ -553,6 +600,20 @@ export function WikiGraph({
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
+          {hasCommunities && (
+            <>
+              <div className="w-5 border-t border-border my-0.5" />
+              <button
+                onClick={() => setColorMode(prev => prev === "pageType" ? "community" : "pageType")}
+                className={`w-7 h-7 flex items-center justify-center hover:bg-muted border rounded-md transition-all cursor-pointer ${
+                  colorMode === "community" ? "border-primary bg-primary/10 text-primary" : "border-transparent text-foreground"
+                }`}
+                title={colorMode === "pageType" ? "Hiển thị theo cộng đồng" : "Hiển thị theo loại trang"}
+              >
+                <Tag className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

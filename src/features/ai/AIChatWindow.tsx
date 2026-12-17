@@ -3,16 +3,17 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/src/redux/store';
-import { useGetConversationMessagesQuery, useChatWithRagMutation } from '@/src/redux/feature/aiApi';
+import { useGetConversationMessagesQuery } from '@/src/redux/feature/aiApi';
 import type { ChatMessage, Citation } from '@/src/redux/feature/aiApi';
 import { useGetUserWorkspacesQuery } from '@/src/redux/feature/workspaceApi';
-import { useListDepartmentsQuery, useGetUserDepartmentsQuery } from '@/src/redux/feature/departmentApi';
+import { useListDepartmentsQuery } from '@/src/redux/feature/departmentApi';
+import { useAIAssistant } from '@/src/hooks/useAIAssistant';
+import type { AgentStepRecord } from '@/src/utils/streamTypes';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { AIMessageBubble } from './AIMessageBubble';
-import { EmptyState } from '@/components/enterprise/EmptyState';
-import { Send, Loader2, Sparkles, StopCircle, AlertCircle } from 'lucide-react';
+import { Send, Loader2, Sparkles, StopCircle, AlertCircle, Bot } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
     Select,
@@ -24,12 +25,21 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 
+export const AI_CHAT_MODE = 'agent' as const;
+
 export interface AIMessageLocal {
     id: string;
     role: 'user' | 'assistant';
     content: string;
     timestamp: string;
-    citations?: any[];
+    citations?: Citation[];
+    confidence?: string;
+    confidenceScore?: number;
+    isStreaming?: boolean;
+    error?: boolean;
+    mode?: 'agent' | 'rag';
+    agentSteps?: AgentStepRecord[];
+    thoughtContent?: string;
 }
 
 interface AIChatWindowProps {
@@ -38,25 +48,61 @@ interface AIChatWindowProps {
 }
 
 export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
-    const [messages, setMessages] = useState<AIMessageLocal[]>([]);
     const [input, setInput] = useState('');
-    const [isStreaming, setIsStreaming] = useState(false);
-    const scrollEndRef = useRef<HTMLDivElement>(null);
     const [selectedScope, setSelectedScope] = useState<string>('default');
+    const scrollEndRef = useRef<HTMLDivElement>(null);
+    const [historyMessages, setHistoryMessages] = useState<AIMessageLocal[]>([]);
 
     const user = useSelector((state: RootState) => state.auth.user);
     const globalRoles = useSelector((state: RootState) => state.auth.roles) || [];
+    const currentWorkspaceId = useSelector((state: RootState) => state.workspace.currentWorkspaceId);
     const userId = user?.id || '';
-    const { data: userDepts = [] } = useGetUserDepartmentsQuery(userId, { skip: !userId });
     const { data: workspaces = [] } = useGetUserWorkspacesQuery();
     const { data: departments = [] } = useListDepartmentsQuery();
 
     const isGlobalAdmin = globalRoles.some(r => r.includes('ADMIN') || r.includes('SUPER_ADMIN'));
 
-    const { data: history, isFetching } = useGetConversationMessagesQuery(conversationId);
-    const [chatWithRag] = useChatWithRagMutation();
+    const chatId = `standalone-ai-${userId}`;
+    const { aiMessages, isStreaming, sendAgentQuery, clearAI } = useAIAssistant(chatId, conversationId);
 
-    const hasPartialResults = messages.some(
+    const { data: history, isFetching } = useGetConversationMessagesQuery(conversationId);
+
+    useEffect(() => {
+        if (history) {
+            setHistoryMessages(history.map((m: ChatMessage) => ({
+                id: m.id?.toString() || `hist-${Math.random()}`,
+                role: m.role as 'user' | 'assistant',
+                content: m.content,
+                timestamp: m.createdAt || new Date().toISOString(),
+                mode: AI_CHAT_MODE,
+            })));
+        }
+    }, [history, conversationId]);
+
+    useEffect(() => {
+        clearAI();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [conversationId]);
+
+    const allMessages: AIMessageLocal[] = [
+        ...historyMessages,
+        ...aiMessages.map(m => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            timestamp: m.timestamp,
+            isStreaming: m.isStreaming,
+            error: Boolean(m.error),
+            citations: m.citations,
+            confidence: m.confidence,
+            confidenceScore: m.confidenceScore,
+            mode: m.mode ?? AI_CHAT_MODE,
+            agentSteps: m.agentSteps,
+            thoughtContent: m.thoughtContent,
+        })),
+    ];
+
+    const hasPartialResults = allMessages.some(
         (m) =>
             m.role === 'assistant' &&
             (m.content.includes('Hệ thống quản lý phòng ban hiện đang bảo trì') ||
@@ -64,84 +110,14 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
     );
 
     useEffect(() => {
-        if (history) {
-            setMessages(history.map((m: ChatMessage) => ({
-                id: m.id?.toString() || `hist-${Math.random()}`,
-                role: m.role as 'user' | 'assistant',
-                content: m.content,
-                timestamp: m.createdAt || new Date().toISOString()
-            })));
-        }
-    }, [history, conversationId]);
-
-    useEffect(() => {
         scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages, isStreaming]);
+    }, [allMessages.length, isStreaming]);
 
-    const handleSubmit = async () => {
+    const handleSubmit = () => {
         if (!input.trim() || isStreaming) return;
-
-        const userMsgContent = input.trim();
+        const msg = input.trim();
         setInput('');
-
-        setMessages(prev => [...prev, {
-            id: `usr-${Date.now()}`,
-            role: 'user',
-            content: userMsgContent,
-            timestamp: new Date().toISOString()
-        }]);
-
-        const streamingAssistantId = `ast-${Date.now()}`;
-        setMessages(prev => [...prev, {
-            id: streamingAssistantId,
-            role: 'assistant',
-            content: '',
-            timestamp: new Date().toISOString()
-        }]);
-        setIsStreaming(true);
-
-        const headers: Record<string, string> = {};
-        if (isGlobalAdmin && selectedScope && selectedScope !== 'default') {
-            const [type, id] = selectedScope.split(':');
-            if (type === 'dept') {
-                headers['x-rag-scope'] = JSON.stringify({ type: 'department', id });
-            } else if (type === 'ws') {
-                headers['x-rag-scope'] = JSON.stringify({ type: 'workspace', id });
-            }
-        }
-
-        try {
-            const response = await chatWithRag({ 
-                message: userMsgContent, 
-                conversationId,
-                headers
-            }).unwrap();
-
-            let resolvedContent = '';
-            if (typeof response === 'string') {
-                resolvedContent = (response as string)
-                    .replace(/^data:\s*/gm, '')
-                    .replace(/\[DONE\]/g, '')
-                    .trim();
-            } else if (response && (response as any).content !== undefined) {
-                resolvedContent = (response as any).content;
-            } else {
-                resolvedContent = 'No response from AI';
-            }
-
-            setMessages(prev => prev.map(m =>
-                m.id === streamingAssistantId ? { ...m, content: resolvedContent } : m
-            ));
-        } catch (error) {
-            console.error('Chat Error:', error);
-            setMessages(prev => prev.map(m =>
-                m.id === streamingAssistantId
-                    ? { ...m, content: 'Đã xảy ra lỗi khi kết nối với máy chủ AI. Vui lòng thử lại.' }
-                    : m
-            ));
-        } finally {
-            setIsStreaming(false);
-        }
+        sendAgentQuery(msg, currentWorkspaceId || 'default-workspace');
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -151,14 +127,15 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
         }
     };
 
-    // Citation click: CitationList <Link> handles primary navigation.
-    // This callback is for optional side-effects (e.g., analytics).
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const handleCitationClick = useCallback((_citation: Citation) => {
-        // no-op: navigation delegated to CitationList <Link>
-    }, []);
+    const handleCitationClick = useCallback((_citation: Citation) => {}, []);
 
-    if (isFetching && messages.length === 0) {
+    const handleFollowUp = useCallback((question: string) => {
+        if (isStreaming) return;
+        sendAgentQuery(question, currentWorkspaceId || 'default-workspace');
+    }, [isStreaming, sendAgentQuery, currentWorkspaceId]);
+
+    if (isFetching && allMessages.length === 0) {
         return (
             <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-3">
                 <Loader2 className="w-7 h-7 animate-spin text-primary/60" />
@@ -183,8 +160,7 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
             {/* Chat History */}
             <ScrollArea className="flex-1 min-h-0 px-4 sm:px-6">
                 <div className="max-w-3xl mx-auto py-12 space-y-1">
-                    {messages.length === 0 ? (
-                        // ── Empty / Welcome State ──────────────────────────────
+                    {allMessages.length === 0 ? (
                         <div className="flex flex-col items-center justify-center min-h-[60vh] text-center animate-in fade-in zoom-in duration-500">
                             <div className="w-16 h-16 bg-primary rounded-xl flex items-center justify-center shadow-lg mb-6">
                                 <Sparkles className="w-8 h-8 text-primary-foreground" />
@@ -219,15 +195,22 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
                         </div>
                     ) : (
                         <div className="space-y-1 pb-32">
-                            {messages.map((message) => (
+                            {allMessages.map((message) => (
                                 <AIMessageBubble
                                     key={message.id}
                                     role={message.role}
                                     content={message.content}
                                     citations={message.citations}
-                                    isStreaming={isStreaming && message.id.startsWith('ast-') && message === messages[messages.length - 1]}
+                                    confidence={message.confidence}
+                                    confidenceScore={message.confidenceScore}
+                                    isStreaming={!!message.isStreaming}
+                                    error={!!message.error}
                                     timestamp={new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                     onCitationClick={handleCitationClick}
+                                    onFollowUpClick={handleFollowUp}
+                                    mode={message.mode}
+                                    agentSteps={message.agentSteps}
+                                    thoughtContent={message.thoughtContent}
                                 />
                             ))}
                             <div ref={scrollEndRef} className="h-1" />
@@ -236,48 +219,55 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
                 </div>
             </ScrollArea>
 
-            {/* ── Input Bar ─────────────────────────────────────────────────── */}
+            {/* Input Bar */}
             <div className="absolute bottom-0 left-0 right-0 px-4 pb-5 pt-2 z-20 pointer-events-none bg-gradient-to-t from-background via-background/95 to-transparent">
                 <div className="max-w-3xl mx-auto pointer-events-auto">
-                    {/* Admin Search Scope Dropdown */}
-                    {isGlobalAdmin && (
-                        <div className="flex items-center gap-2 mb-2 bg-slate-900 border border-border px-3 py-1.5 rounded-lg w-fit shadow-md">
-                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Phạm vi RAG:</span>
-                            <Select
-                                value={selectedScope}
-                                onValueChange={setSelectedScope}
-                            >
-                                <SelectTrigger className="h-6 w-[200px] text-xs bg-slate-950 border-border text-white rounded-md">
-                                    <SelectValue placeholder="Chọn phạm vi" />
-                                </SelectTrigger>
-                                <SelectContent className="bg-slate-950 border-border text-white text-xs max-h-[250px] overflow-y-auto">
-                                    <SelectItem value="default" className="text-xs cursor-pointer focus:bg-slate-800">
-                                        Mặc định (Không gian hiện tại)
-                                    </SelectItem>
-                                    {departments.length > 0 && (
-                                        <SelectGroup>
-                                            <SelectLabel className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest px-2 py-1">Phòng ban</SelectLabel>
-                                            {departments.map((dept: any) => (
-                                                <SelectItem key={dept.id} value={`dept:${dept.id}`} className="text-xs cursor-pointer focus:bg-slate-800 pl-4">
-                                                    Phòng {dept.name}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectGroup>
-                                    )}
-                                    {workspaces.length > 0 && (
-                                        <SelectGroup>
-                                            <SelectLabel className="text-[9px] font-bold text-muted-foreground uppercase tracking-widest px-2 py-1">Workspace</SelectLabel>
-                                            {workspaces.map((ws: any) => (
-                                                <SelectItem key={ws.id} value={`ws:${ws.id}`} className="text-xs cursor-pointer focus:bg-slate-800 pl-4">
-                                                    {ws.name}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectGroup>
-                                    )}
-                                </SelectContent>
-                            </Select>
+                    {/* Controls row */}
+                    <div className="flex items-center gap-2 mb-2">
+                        {/* Static Agent mode indicator */}
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary text-primary-foreground text-[10px] font-bold uppercase tracking-wider select-none">
+                            <Bot className="w-3 h-3" />
+                            Agent
                         </div>
-                    )}
+
+                        {/* Admin scope selector */}
+                        {isGlobalAdmin && (
+                            <div className="flex items-center gap-2 bg-slate-900 border border-border px-3 py-1.5 rounded-lg shadow-md">
+                                <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider">Phạm vi:</span>
+                                <Select value={selectedScope} onValueChange={setSelectedScope}>
+                                    <SelectTrigger className="h-6 w-[200px] text-xs bg-slate-950 border-border text-white rounded-md">
+                                        <SelectValue placeholder="Chọn phạm vi" />
+                                    </SelectTrigger>
+                                    <SelectContent className="bg-slate-950 border-border text-white text-xs max-h-[250px] overflow-y-auto">
+                                        <SelectItem value="default" className="text-xs cursor-pointer focus:bg-slate-800">
+                                            Mặc định (Không gian hiện tại)
+                                        </SelectItem>
+                                        {departments.length > 0 && (
+                                            <SelectGroup>
+                                                <SelectLabel className="text-[9px] font-bold text-slate-300 uppercase tracking-widest px-2 py-1">Phòng ban</SelectLabel>
+                                                {departments.map((dept) => (
+                                                    <SelectItem key={dept.id} value={`dept:${dept.id}`} className="text-xs cursor-pointer focus:bg-slate-800 pl-4">
+                                                        Phòng {dept.name}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectGroup>
+                                        )}
+                                        {workspaces.length > 0 && (
+                                            <SelectGroup>
+                                                <SelectLabel className="text-[9px] font-bold text-slate-300 uppercase tracking-widest px-2 py-1">Workspace</SelectLabel>
+                                                {workspaces.map((ws) => (
+                                                    <SelectItem key={ws.id} value={`ws:${ws.id}`} className="text-xs cursor-pointer focus:bg-slate-800 pl-4">
+                                                        {ws.name}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectGroup>
+                                        )}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        )}
+                    </div>
+
                     <div
                         className={cn(
                             'relative flex items-end gap-2',
@@ -290,9 +280,9 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
                             onKeyDown={handleKeyDown}
-                            placeholder="Hỏi Trợ lý NEXUS về tri thức nội bộ..."
+                            placeholder="Hỏi Agent (có thể gọi tools)..."
                             className={cn(
-                                'min-h-[52px] max-h-44 flex-1 bg-transparent border-0',
+                                'min-h-[52px] max-h-44 flex-1 bg-transparent border-0 text-foreground',
                                 'focus-visible:ring-0 focus-visible:ring-offset-0',
                                 'py-3.5 pl-4 pr-2 text-sm font-medium',
                                 'placeholder:text-muted-foreground resize-none custom-scrollbar'
@@ -302,7 +292,7 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
 
                         <div className="flex items-center pb-2 pr-2">
                             <Button
-                                onClick={isStreaming ? () => setIsStreaming(false) : handleSubmit}
+                                onClick={isStreaming ? () => {} : handleSubmit}
                                 disabled={!input.trim() && !isStreaming}
                                 size="icon"
                                 className={cn(
@@ -323,7 +313,7 @@ export function AIChatWindow({ conversationId, className }: AIChatWindowProps) {
                     </div>
 
                     <p className="text-[10px] text-muted-foreground text-center mt-2 font-medium tracking-wide">
-                        Trợ lý Tri thức Nội bộ · AI có thể mắc sai sót
+                        Agent Mode · Gemini + Tool Calling
                     </p>
                 </div>
             </div>

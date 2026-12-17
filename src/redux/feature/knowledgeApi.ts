@@ -10,6 +10,8 @@ import { apiSlice } from '../api/baseApi';
 
 // ============= Types matching Spring Boot Entity =============
 
+export type ChunkType = 'TEXT' | 'PARENT_TEXT' | 'SUMMARY' | 'FAQ' | 'WIKI_PAGE' | 'IMAGE_OCR' | 'IMAGE_CAPTION' | 'ENTITY' | 'RELATIONSHIP';
+
 export interface Document {
   id: number;
   userId: string;
@@ -27,6 +29,10 @@ export interface Document {
   allowedRoles?: string;
   parserMethod?: string;
   tags?: string[];
+  folderPath?: string;
+  summary?: string;
+  pendingSubtasks?: number;
+  processingStage?: 'IDLE' | 'FINALIZING' | 'COMPLETED';
   createdAt: string;
   updatedAt: string;
 }
@@ -39,6 +45,10 @@ export interface DocumentChunk {
   tokenCount: number;
   charCount: number;
   similarity?: number;
+  chunkType?: ChunkType;
+  contextHeader?: string;
+  sectionPath?: string;
+  parentId?: number;
 }
 
 export interface DocumentChunksResponse {
@@ -75,6 +85,8 @@ export interface ChunkSearchResult {
   text: string;
   similarity: number;
   tokenCount: number;
+  chunkType?: ChunkType;
+  contextHeader?: string;
 }
 
 export interface ChunkSearchResponse {
@@ -114,6 +126,14 @@ export interface PagedResponse<T> {
 
 // Chat types removed and delegated to aiApi.ts
 
+const normalizeDoc = (doc: Document): Document => {
+  if (!doc) return doc;
+  return {
+    ...doc,
+    workspaceId: (doc.workspaceId === 'GLOBAL' || doc.workspaceId === 'ALL') ? 'default-workspace' : doc.workspaceId,
+  };
+};
+
 // ============= API Endpoints =============
 
 export const knowledgeApi = apiSlice.injectEndpoints({
@@ -135,18 +155,32 @@ export const knowledgeApi = apiSlice.injectEndpoints({
         }
         return queryParts.length ? `/documents?${queryParts.join('&')}` : '/documents';
       },
+      transformResponse: (response: Document[] | PagedResponse<Document>) => {
+        if (!response) return response;
+        if (Array.isArray(response)) {
+          return response.map(normalizeDoc);
+        }
+        if ('content' in response && Array.isArray(response.content)) {
+          return {
+            ...response,
+            content: response.content.map(normalizeDoc)
+          };
+        }
+        return response;
+      },
       providesTags: ['Documents'],
     }),
 
     getDocumentById: builder.query<Document, string>({
       query: (id) => `/documents/${id}`,
+      transformResponse: (response: Document) => normalizeDoc(response),
       providesTags: (_r, _e, id) => [{ type: 'Documents', id }],
     }),
 
     getRawDocument: builder.query<Blob, string>({
       query: (id) => ({
         url: `/documents/${id}/raw`,
-        responseHandler: (response) => response.blob(),
+        responseHandler: (response: Response) => response.blob(),
       }),
     }),
 
@@ -160,6 +194,7 @@ export const knowledgeApi = apiSlice.injectEndpoints({
         departmentId?: string;
         allowedRoles?: string;
         securityClassification?: string;
+        folderPath?: string;
       }
     >({
       query: (arg) => {
@@ -170,6 +205,7 @@ export const knowledgeApi = apiSlice.injectEndpoints({
         const departmentId = arg instanceof FormData ? undefined : arg.departmentId;
         const allowedRoles = arg instanceof FormData ? undefined : arg.allowedRoles;
         const securityClassification = arg instanceof FormData ? undefined : arg.securityClassification;
+        const folderPath = arg instanceof FormData ? undefined : arg.folderPath;
 
         let url = `/documents/upload?preview=${preview}&parser=${parser}`;
         if (workspaceId) {
@@ -183,6 +219,9 @@ export const knowledgeApi = apiSlice.injectEndpoints({
         }
         if (securityClassification) {
           url += `&securityClassification=${encodeURIComponent(securityClassification)}`;
+        }
+        if (folderPath) {
+          url += `&folderPath=${encodeURIComponent(folderPath)}`;
         }
 
         return {
@@ -223,12 +262,21 @@ export const knowledgeApi = apiSlice.injectEndpoints({
       }),
     }),
 
-    updateDocumentMetadata: builder.mutation<Document, { id: string | number; securityClassification?: string; tags?: string[]; departmentId?: string; allowedRoles?: string }>({
+    hybridSearchChunks: builder.mutation<ChunkSearchResponse, ChunkSearchRequest>({
+      query: (body) => ({
+        url: '/documents/search/hybrid',
+        method: 'POST',
+        body,
+      }),
+    }),
+
+    updateDocumentMetadata: builder.mutation<Document, { id: string | number; securityClassification?: string; tags?: string[]; departmentId?: string; allowedRoles?: string; folderPath?: string; workspaceId?: string }>({
       query: ({ id, ...body }) => ({
         url: `/documents/${id}/metadata`,
         method: 'PATCH',
         body,
       }),
+      transformResponse: (response: Document) => normalizeDoc(response),
       invalidatesTags: (_result, _error, { id }) => [{ type: 'Documents', id }, 'Documents'],
     }),
 
@@ -237,6 +285,7 @@ export const knowledgeApi = apiSlice.injectEndpoints({
         url: `/documents/${id}/approve`,
         method: 'POST',
       }),
+      transformResponse: (response: Document) => normalizeDoc(response),
       invalidatesTags: (_result, _error, id) => [{ type: 'Documents', id }, 'Documents'],
     }),
 
@@ -273,6 +322,7 @@ export const {
   useGetDocumentChunkQuery,
   useGetDocumentStatsQuery,
   useSearchChunksMutation,
+  useHybridSearchChunksMutation,
   useUpdateDocumentMetadataMutation,
   useApproveDocumentMutation,
   useIngestDocumentMutation,

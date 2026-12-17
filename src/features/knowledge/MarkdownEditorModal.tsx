@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useIngestDocumentMutation, useAiRefactorDocumentMutation, useGetRawDocumentQuery } from '@/src/redux/feature/knowledgeApi';
-import { MarkdownContent } from './MarkdownContent';
+import { WikiContent } from '@/app/wiki/components/WikiContent';
 import {
     FileText,
     Loader2,
@@ -111,15 +111,15 @@ export function MarkdownEditorModal({
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="w-full sm:max-w-[95vw] md:max-w-[90vw] lg:max-w-7xl h-[90vh] p-0 flex flex-col gap-0 overflow-hidden bg-slate-900 border-border shadow-[0_0_50px_rgba(0,0,0,0.5)] text-foreground rounded-md">
+            <DialogContent className="w-full sm:max-w-[95vw] md:max-w-[90vw] lg:max-w-7xl h-[90vh] p-0 flex flex-col gap-0 overflow-hidden bg-card border border-border shadow-lg text-foreground rounded-lg">
                 {/* Header */}
-                <DialogHeader className="px-4 py-2.5 border-b border-border bg-slate-950 flex flex-row items-center justify-between space-y-0">
+                <DialogHeader className="px-4 py-3 border-b border-border bg-muted/20 flex flex-row items-center justify-between space-y-0">
                     <div className="flex items-center gap-2.5">
                         <div className="p-2 rounded-md bg-primary/10 text-primary border border-primary/20">
                             <FileText className="w-4 h-4" />
                         </div>
                         <div>
-                            <DialogTitle className="text-sm font-bold text-white flex items-center gap-1.5">
+                            <DialogTitle className="text-sm font-bold text-foreground flex items-center gap-1.5">
                                 Biên tập & Phê duyệt cấu trúc tài liệu
                             </DialogTitle>
                             <p className="text-[10px] text-muted-foreground mt-0.5 max-w-2xl truncate font-mono">
@@ -130,14 +130,14 @@ export function MarkdownEditorModal({
 
                     <div className="flex items-center gap-3">
                         {/* View Modes */}
-                        <div className="flex items-center bg-slate-900 p-0.5 rounded-md border border-border">
+                        <div className="flex items-center bg-muted p-0.5 rounded-md border border-border/60">
                             <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setViewMode('edit')}
                                 className={cn(
-                                    "rounded-[3px] px-2.5 py-1 h-7 text-[11px] font-semibold gap-1.5 transition-all text-muted-foreground hover:text-foreground",
-                                    viewMode === 'edit' && "bg-slate-800 text-white shadow-sm"
+                                    "rounded-[3px] px-2.5 py-1 h-7 text-[11px] font-semibold gap-1.5 transition-all text-muted-foreground hover:text-foreground hover:bg-transparent",
+                                    viewMode === 'edit' && "bg-background text-foreground shadow-sm hover:bg-background"
                                 )}
                             >
                                 <Edit3 className="w-3 h-3" />
@@ -148,8 +148,8 @@ export function MarkdownEditorModal({
                                 size="sm"
                                 onClick={() => setViewMode('split')}
                                 className={cn(
-                                    "rounded-[3px] px-2.5 py-1 h-7 text-[11px] font-semibold gap-1.5 transition-all text-muted-foreground hover:text-foreground",
-                                    viewMode === 'split' && "bg-slate-800 text-white shadow-sm"
+                                    "rounded-[3px] px-2.5 py-1 h-7 text-[11px] font-semibold gap-1.5 transition-all text-muted-foreground hover:text-foreground hover:bg-transparent",
+                                    viewMode === 'split' && "bg-background text-foreground shadow-sm hover:bg-background"
                                 )}
                             >
                                 <Split className="w-3 h-3" />
@@ -160,8 +160,8 @@ export function MarkdownEditorModal({
                                 size="sm"
                                 onClick={() => setViewMode('preview')}
                                 className={cn(
-                                    "rounded-[3px] px-2.5 py-1 h-7 text-[11px] font-semibold gap-1.5 transition-all text-muted-foreground hover:text-foreground",
-                                    viewMode === 'preview' && "bg-slate-800 text-white shadow-sm"
+                                    "rounded-[3px] px-2.5 py-1 h-7 text-[11px] font-semibold gap-1.5 transition-all text-muted-foreground hover:text-foreground hover:bg-transparent",
+                                    viewMode === 'preview' && "bg-background text-foreground shadow-sm hover:bg-background"
                                 )}
                             >
                                 <Eye className="w-3 h-3" />
@@ -169,12 +169,11 @@ export function MarkdownEditorModal({
                             </Button>
                         </div>
 
-                        {/* Close button inside standard shadcn dialog is top-right, but let's have a manual clean action button */}
                         <Button 
                             variant="ghost" 
                             size="icon" 
                             onClick={onClose}
-                            className="rounded-md h-7 w-7 border border-border hover:bg-slate-800 text-muted-foreground hover:text-foreground"
+                            className="rounded-md h-7 w-7 border border-border hover:bg-muted text-muted-foreground hover:text-foreground"
                         >
                             <X className="w-3.5 h-3.5" />
                         </Button>
@@ -182,16 +181,16 @@ export function MarkdownEditorModal({
                 </DialogHeader>
 
                 {/* Editor & Preview Area */}
-                <div className="flex-1 overflow-hidden grid grid-cols-1 md:grid-cols-2 bg-slate-950">
+                <div className="flex-1 overflow-hidden grid grid-cols-1 md:grid-cols-2 bg-background">
                     {/* Left Pane: Editor */}
                     <div 
                         className={cn(
-                            "flex flex-col border-r border-border h-full overflow-hidden bg-slate-950/60",
+                            "flex flex-col border-r border-border h-full overflow-hidden bg-card",
                             viewMode === 'preview' && "hidden",
                             viewMode === 'edit' && "md:col-span-2 border-r-0"
                         )}
                     >
-                        <div className="px-3 py-1.5 border-b border-border bg-slate-900/40 flex items-center justify-between text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">
+                        <div className="px-3 py-2 border-b border-border bg-muted/10 flex items-center justify-between text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">
                             <span>Markdown Editor (Có thể chỉnh sửa tiêu đề, bảng, danh sách)</span>
                             <span className="font-mono text-primary/70">{markdown.length} kí tự</span>
                         </div>
@@ -201,7 +200,7 @@ export function MarkdownEditorModal({
                                 value={markdown}
                                 onChange={(e) => setMarkdown(e.target.value)}
                                 placeholder="Nhập văn bản Markdown..."
-                                className="w-full h-full bg-transparent text-muted-foreground font-mono text-sm leading-relaxed resize-none focus:outline-none focus:ring-0 placeholder-slate-700 select-text overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent"
+                                className="w-full h-full bg-transparent text-foreground font-mono text-sm leading-relaxed resize-none focus:outline-none focus:ring-0 placeholder-muted-foreground/40 select-text overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-muted/30 scrollbar-track-transparent"
                                 style={{ tabSize: 4 }}
                                 disabled={isIngesting || isRefactoring}
                             />
@@ -211,18 +210,18 @@ export function MarkdownEditorModal({
                     {/* Right Pane: Live HTML Preview */}
                     <div 
                         className={cn(
-                            "flex flex-col h-full overflow-hidden bg-slate-900/40",
+                            "flex flex-col h-full overflow-hidden bg-muted/5",
                             viewMode === 'edit' && "hidden",
                             viewMode === 'preview' && "md:col-span-2"
                         )}
                     >
-                        <div className="px-3 py-1.5 border-b border-border bg-slate-900/40 flex items-center justify-between text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">
-                            <div className="flex gap-2">
+                        <div className="px-3 py-2 border-b border-border bg-muted/10 flex items-center justify-between text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">
+                            <div className="flex gap-1.5 p-0.5 bg-muted rounded-md border border-border/50">
                                 <button
                                     onClick={() => setPreviewTab('markdown')}
                                     className={cn(
-                                        "px-2 py-0.5 rounded-md transition-colors",
-                                        previewTab === 'markdown' ? "bg-slate-800 text-foreground" : "hover:text-muted-foreground"
+                                        "px-2.5 py-0.5 rounded-[3px] text-[10px] font-semibold transition-all",
+                                        previewTab === 'markdown' ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                                     )}
                                 >
                                     Bản xem trước (Render HTML)
@@ -230,22 +229,22 @@ export function MarkdownEditorModal({
                                 <button
                                     onClick={() => setPreviewTab('pdf')}
                                     className={cn(
-                                        "px-2 py-0.5 rounded-md transition-colors",
-                                        previewTab === 'pdf' ? "bg-slate-800 text-foreground" : "hover:text-muted-foreground"
+                                        "px-2.5 py-0.5 rounded-[3px] text-[10px] font-semibold transition-all",
+                                        previewTab === 'pdf' ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                                     )}
                                 >
                                     Bản gốc (PDF)
                                 </button>
                             </div>
-                            <span className="flex items-center gap-1 text-[9px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded-[3px] border border-emerald-500/20 uppercase">
+                            <span className="flex items-center gap-1 text-[9px] text-emerald-600 dark:text-emerald-400 font-bold bg-emerald-50/80 dark:bg-emerald-500/10 px-1.5 py-0.5 rounded-[3px] border border-emerald-100 dark:border-emerald-500/20 uppercase">
                                 <CheckCircle className="w-2.5 h-2.5" /> Layout-Aware
                             </span>
                         </div>
-                        <div className="flex-1 overflow-y-auto select-text pr-2 scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent flex flex-col bg-slate-950">
+                        <div className="flex-1 overflow-y-auto select-text pr-2 scrollbar-thin scrollbar-thumb-muted/30 scrollbar-track-transparent flex flex-col bg-background">
                             {previewTab === 'markdown' ? (
                                 <div className="p-5 select-text pb-8">
                                 {markdown ? (
-                                    <MarkdownContent content={markdown} isInverted={true} />
+                                    <WikiContent markdown={markdown} />
                                 ) : (
                                     <div className="flex flex-col items-center justify-center h-40 text-muted-foreground gap-1.5">
                                         <AlertTriangle className="w-6 h-6 opacity-20" />
@@ -254,7 +253,7 @@ export function MarkdownEditorModal({
                                 )}
                                 </div>
                             ) : (
-                                <div className="w-full h-full flex-1 bg-slate-800/20">
+                                <div className="w-full h-full flex-1 bg-muted/10">
                                     {isPdfLoading ? (
                                         <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
                                             <Loader2 className="w-6 h-6 animate-spin mb-2 text-primary" />
@@ -279,8 +278,8 @@ export function MarkdownEditorModal({
                 </div>
 
                 {/* Footer Controls */}
-                <div className="px-4 py-2.5 border-t border-border bg-slate-950 flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-[11px] text-amber-500 bg-amber-500/5 border border-amber-500/20 px-3 py-1.5 rounded-md max-w-xl">
+                <div className="px-4 py-3 border-t border-border bg-muted/20 flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-[11px] text-amber-700 dark:text-amber-500 bg-amber-500/5 border border-amber-500/20 px-3 py-1.5 rounded-md max-w-xl">
                         <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
                         <span>Kiểm duyệt các đề mục H1, H2, H3 để đảm bảo cấu trúc cây phân cấp (Tree Hierarchy) chính xác.</span>
                     </div>
@@ -302,7 +301,7 @@ export function MarkdownEditorModal({
                         <Button
                             variant="outline"
                             onClick={onClose}
-                            className="rounded-md border-border bg-slate-900 text-muted-foreground hover:bg-slate-800 hover:text-white h-8 text-xs px-3"
+                            className="rounded-md border-border text-muted-foreground hover:bg-muted h-8 text-xs px-3"
                             disabled={isIngesting || isRefactoring}
                         >
                             Hủy bỏ
